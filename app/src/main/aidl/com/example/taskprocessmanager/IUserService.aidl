@@ -1,0 +1,30 @@
+package com.example.taskprocessmanager;
+
+interface IUserService {
+    // Transaction ID 16777114 wajib untuk destroy() (ketentuan Shizuku UserService)
+    void destroy() = 16777114;
+
+    // Satu baris per proses, dipisah tab:
+    // pid ppid state cpuTicks rssKb threads startTicks uid oomAdj arch name
+    String sampleProcesses() = 1;
+
+    // Kirim sinyal ke proses. 0 = berhasil, selain itu kode errno.
+    int killPid(int pid, int signal) = 2;
+
+    // am force-stop <paket>. String kosong = berhasil, selain itu pesan galat.
+    String forceStop(String pkg) = 3;
+
+    // Baca file di bawah /proc/ saja (maks 64 KB).
+    String readFile(String path) = 4;
+
+    // Daftar layanan aktif, satu baris per layanan, dipisah tab:
+    // komponen pid foreground(0/1) namaProses
+    String listServices() = 5;
+
+    // Memori GPU per proses. Baris pertama "#source=dumpsys" atau "#source=kgsl",
+    // sisanya "pid \t bytes". String kosong = tidak tersedia di HP ini.
+    String sampleGpu() = 6;
+
+    // Jumlah frame yang sudah digambar tiap paket: "paket \t frames". Paket dipisah koma.
+    String gfxFrames(String pkgs) = 7;
+}

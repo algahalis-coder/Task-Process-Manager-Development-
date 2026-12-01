@@ -1,0 +1,641 @@
+package com.example.taskprocessmanager
+
+import android.app.Application
+import android.net.TrafficStats
+import android.os.SystemClock
+import androidx.annotation.StringRes
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+object Screens {
+    const val PROCESS = 0
+    const val DETAIL = 1
+    const val SERVICE = 2
+    const val BACKGROUND = 3
+    const val PERFORMANCE = 4
+    const val LOG = 5
+    const val SETTINGS = 6
+}
+
+enum class KillStatus { KILLING, DONE, FAILED }
+
+data class KillMark(val info: ProcessInfo, val status: KillStatus)
+
+data class ServiceInfo(
+    val component: String,
+    val pid: Int?,
+    val foreground: Boolean,
+    val processName: String,
+    val pkg: String,
+    val label: String?,
+)
+
+/** NONE = tidak ada data GPU di HP ini, MEMORY = memori GPU per aplikasi, FRAMES = frame per detik. */
+enum class GpuMode { NONE, MEMORY, FRAMES }
+
+data class GpuApp(
+    val key: String,
+    val name: String,
+    val bytes: Long,
+    val fps: Float?,
+)
+
+data class GpuState(
+    val loaded: Boolean = false,
+    val mode: GpuMode = GpuMode.NONE,
+    val apps: List<GpuApp> = emptyList(),
+)
+
+data class UiState(
+    val snapshot: SystemSnapshot? = null,
+    val cpuHistory: List<Float> = emptyList(),
+    val ramHistory: List<Float> = emptyList(),
+    val totalCpu: Float? = null,
+    val totalCpuHistory: List<Float> = emptyList(),
+    val diskReadBps: Long? = null,
+    val diskWriteBps: Long? = null,
+    val netDownBps: Long? = null,
+    val netUpBps: Long? = null,
+    val gpu: GpuState = GpuState(),
+    val usageAccess: Boolean = false,
+    val recentApps: List<RecentApp> = emptyList(),
+    val shizuku: ShizukuStatus = ShizukuStatus.NOT_RUNNING,
+    val processes: List<ProcessInfo> = emptyList(),
+    val expanded: Set<Int> = emptySet(),
+    val expandedInit: Boolean = false,
+    val kills: Map<Int, KillMark> = emptyMap(),
+    val services: List<ServiceInfo> = emptyList(),
+    val servicesLoading: Boolean = false,
+    @StringRes val servicesError: Int? = null,
+    val logs: List<LogEntry> = emptyList(),
+    val logPermission: Boolean = false,
+    val customLabels: Map<String, String> = emptyMap(),
+    val settings: AppSettings = AppSettings(),
+)
+
+class MonitorViewModel(app: Application) : AndroidViewModel(app) {
+
+    private val collector = StatsCollector(app)
+    private val shizuku = ShizukuController(app)
+    private val sampler = ProcessSampler()
+    private val logger = LogManager()
+    private val settingsStore = SettingsStore(app)
+    private val labelStore = LabelStore(app)
+    val resolver = AppResolver(app)
+
+    private val _state = MutableStateFlow(
+        UiState(
+            settings = settingsStore.load(),
+            logPermission = logger.hasPermission(),
+            customLabels = labelStore.load(),
+        ),
+    )
+    val state: StateFlow<UiState> = _state.asStateFlow()
+
+    private var job: Job? = null
+
+    @Volatile
+    private var screen = Screens.PROCESS
+
+    private var lastCpuBusy = -1L
+    private var lastCpuTotal = -1L
+    private var lastDiskRead = -1L
+    private var lastDiskWrite = -1L
+    private var lastDiskTime = 0L
+    private var lastRx = -1L
+    private var lastTx = -1L
+    private var lastNetTime = 0L
+    private var lastGpuMs = 0L
+    private var lastFrames: Map<String, Long> = emptyMap()
+    private var lastFramesTime = 0L
+    private var lastShizukuStatus: ShizukuStatus? = null
+
+    init {
+        viewModelScope.launch(Dispatchers.IO) {
+            logger.cleanupOld()
+            resolver.refresh()
+            val logs = logger.load()
+            _state.update { it.copy(logs = logs, logPermission = logger.hasPermission()) }
+        }
+        viewModelScope.launch {
+            shizuku.status.collect { s ->
+                _state.update { it.copy(shizuku = s) }
+                val last = lastShizukuStatus
+                lastShizukuStatus = s
+                if (last != null && last != s) {
+                    addLog("SHIZUKU", if (s == ShizukuStatus.READY) "OK" else "INFO", s.text(localCtx()))
+                }
+            }
+        }
+    }
+
+    private fun localCtx() = LocaleHelper.localized(getApplication())
+
+    private fun str(@StringRes id: Int, vararg args: Any): String = localCtx().getString(id, *args)
+
+    // ---------------------------------------------------------------- pemantauan
+
+    /** Mulai memantau (dipanggil saat layar terlihat). */
+    fun start() {
+        if (job?.isActive == true) return
+        sampler.reset()
+        resetTotals()
+        job = viewModelScope.launch(Dispatchers.Default) {
+            while (isActive) {
+                val s = collector.collect()
+                _state.update { old ->
+                    old.copy(
+                        snapshot = s,
+                        cpuHistory = (old.cpuHistory + s.appCpuPercent).takeLast(HISTORY_SIZE),
+                        ramHistory = (old.ramHistory + s.ramUsedPercent).takeLast(HISTORY_SIZE),
+                    )
+                }
+                if (screen == Screens.PROCESS) sampleNet()
+                if (shizuku.isReady) {
+                    when (screen) {
+                        Screens.PROCESS -> {
+                            sampleProcessesOnce()
+                            sampleTotals()
+                            sampleGpuIfDue()
+                        }
+                        Screens.DETAIL, Screens.BACKGROUND -> sampleProcessesOnce()
+                        Screens.PERFORMANCE -> sampleTotals()
+                    }
+                }
+                delay(_state.value.settings.intervalMs)
+            }
+        }
+    }
+
+    /** Berhenti memantau (dipanggil saat layar tidak terlihat) agar hemat baterai. */
+    fun stop() {
+        job?.cancel()
+        job = null
+    }
+
+    fun setScreen(index: Int) {
+        if (index == screen) return
+        val wasProcessScreen = isProcessScreen(screen)
+        screen = index
+        if (!wasProcessScreen && isProcessScreen(index)) sampler.reset()
+        resetTotals()
+        if (index == Screens.SERVICE) loadServices()
+        if (index == Screens.LOG) refreshLogs()
+    }
+
+    private fun isProcessScreen(s: Int) =
+        s == Screens.PROCESS || s == Screens.DETAIL || s == Screens.BACKGROUND
+
+    private fun resetTotals() {
+        lastCpuTotal = -1L
+        lastDiskTime = 0L
+        lastNetTime = 0L
+        lastGpuMs = 0L
+        lastFrames = emptyMap()
+        lastFramesTime = 0L
+    }
+
+    private fun sampleProcessesOnce() {
+        val raw = shizuku.sampleProcesses() ?: return
+        val list = sampler.parse(raw, resolver, _state.value.customLabels)
+        _state.update { st ->
+            var expanded = st.expanded
+            var init = st.expandedInit
+            if (!init && list.isNotEmpty()) {
+                expanded = defaultExpanded(list)
+                init = true
+            }
+            st.copy(
+                processes = list,
+                expanded = expanded,
+                expandedInit = init,
+                kills = cleanupFailedMarks(st.kills, list),
+            )
+        }
+    }
+
+    /** Awalnya buka init dan zygote supaya daftar aplikasi langsung terlihat. */
+    private fun defaultExpanded(list: List<ProcessInfo>): Set<Int> =
+        list.filter { it.pid == 1 || it.name.startsWith("zygote") }.map { it.pid }.toSet()
+
+    private fun cleanupFailedMarks(
+        kills: Map<Int, KillMark>,
+        list: List<ProcessInfo>,
+    ): Map<Int, KillMark> {
+        if (kills.isEmpty()) return kills
+        return kills.filterValues { m ->
+            m.status != KillStatus.FAILED ||
+                list.any { it.pid == m.info.pid && it.startTicks == m.info.startTicks }
+        }
+    }
+
+    /** CPU seluruh HP (/proc/stat) dan kecepatan baca/tulis disk (/proc/diskstats). */
+    private fun sampleTotals() {
+        val now = SystemClock.elapsedRealtime()
+
+        val stat = shizuku.readFile("/proc/stat")
+        val line = stat?.lineSequence()?.firstOrNull { it.startsWith("cpu ") }
+        if (line != null) {
+            val n = line.trim().split(Regex("\\s+")).drop(1).mapNotNull { it.toLongOrNull() }
+            if (n.size >= 5) {
+                val idle = n[3] + n[4]
+                val total = n.take(8).sum()
+                val busy = total - idle
+                if (lastCpuTotal >= 0 && total > lastCpuTotal) {
+                    val pct = ((busy - lastCpuBusy).toFloat() / (total - lastCpuTotal) * 100f)
+                        .coerceIn(0f, 100f)
+                    _state.update {
+                        it.copy(
+                            totalCpu = pct,
+                            totalCpuHistory = (it.totalCpuHistory + pct).takeLast(HISTORY_SIZE),
+                        )
+                    }
+                }
+                lastCpuBusy = busy
+                lastCpuTotal = total
+            }
+        }
+
+        val disk = shizuku.readFile("/proc/diskstats")
+        if (!disk.isNullOrEmpty()) {
+            var read = 0L
+            var write = 0L
+            var found = false
+            disk.lineSequence().forEach { l ->
+                val p = l.trim().split(Regex("\\s+"))
+                if (p.size >= 10 && WHOLE_DISK.matches(p[2])) {
+                    val r = p[5].toLongOrNull()
+                    val w = p[9].toLongOrNull()
+                    if (r != null && w != null) {
+                        read += r * 512
+                        write += w * 512
+                        found = true
+                    }
+                }
+            }
+            if (found) {
+                if (lastDiskTime > 0 && now > lastDiskTime && read >= lastDiskRead && write >= lastDiskWrite) {
+                    val dt = (now - lastDiskTime) / 1000f
+                    _state.update {
+                        it.copy(
+                            diskReadBps = ((read - lastDiskRead) / dt).toLong(),
+                            diskWriteBps = ((write - lastDiskWrite) / dt).toLong(),
+                        )
+                    }
+                }
+                lastDiskRead = read
+                lastDiskWrite = write
+                lastDiskTime = now
+            }
+        }
+    }
+
+    /** Kecepatan unduh dan unggah seluruh HP. Tidak butuh Shizuku. */
+    private fun sampleNet() {
+        val rx = TrafficStats.getTotalRxBytes()
+        val tx = TrafficStats.getTotalTxBytes()
+        if (rx < 0 || tx < 0) return
+        val now = SystemClock.elapsedRealtime()
+        if (lastNetTime > 0 && now > lastNetTime && rx >= lastRx && tx >= lastTx) {
+            val dt = (now - lastNetTime) / 1000f
+            _state.update {
+                it.copy(
+                    netDownBps = ((rx - lastRx) / dt).toLong(),
+                    netUpBps = ((tx - lastTx) / dt).toLong(),
+                )
+            }
+        }
+        lastRx = rx
+        lastTx = tx
+        lastNetTime = now
+    }
+
+    /**
+     * Pemakai GPU per aplikasi. Utama: memori GPU per proses. Cadangan: jumlah frame yang
+     * digambar aplikasi di layar. Diperbarui paling cepat tiap 5 detik karena memanggil dumpsys.
+     */
+    private fun sampleGpuIfDue() {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastGpuMs < GPU_INTERVAL_MS) return
+        lastGpuMs = now
+
+        val raw = shizuku.sampleGpu() ?: return
+        val procs = _state.value.processes
+
+        if (raw.isNotBlank()) {
+            val bytesByPid = HashMap<Int, Long>()
+            raw.lineSequence().filter { !it.startsWith("#") }.forEach { l ->
+                val p = l.split('\t')
+                val pid = p.getOrNull(0)?.toIntOrNull()
+                val b = p.getOrNull(1)?.toLongOrNull()
+                if (pid != null && b != null) bytesByPid[pid] = b
+            }
+            val byKey = LinkedHashMap<String, GpuApp>()
+            for (pr in procs) {
+                val b = bytesByPid[pr.pid] ?: continue
+                val old = byKey[pr.labelKey]
+                byKey[pr.labelKey] = if (old == null) {
+                    GpuApp(pr.labelKey, pr.displayName, b, null)
+                } else {
+                    old.copy(bytes = old.bytes + b)
+                }
+            }
+            val apps = byKey.values.sortedByDescending { it.bytes }
+            _state.update { it.copy(gpu = GpuState(true, GpuMode.MEMORY, apps)) }
+            return
+        }
+
+        // Cadangan: frame yang digambar aplikasi yang sedang terlihat.
+        val candidates = procs
+            .filter { it.killable && it.oomAdj <= 200 }
+            .mapNotNull { it.pkg }
+            .distinct()
+            .take(5)
+        if (candidates.isEmpty()) {
+            _state.update { it.copy(gpu = GpuState(true, GpuMode.NONE)) }
+            return
+        }
+        val out = shizuku.gfxFrames(candidates.joinToString(",")) ?: return
+        val frames = HashMap<String, Long>()
+        out.lineSequence().forEach { l ->
+            val p = l.split('\t')
+            val n = p.getOrNull(1)?.toLongOrNull()
+            if (p.size >= 2 && n != null) frames[p[0]] = n
+        }
+        if (frames.isEmpty()) {
+            _state.update { it.copy(gpu = GpuState(true, GpuMode.NONE)) }
+            return
+        }
+        val dt = (now - lastFramesTime) / 1000f
+        val apps = ArrayList<GpuApp>()
+        if (lastFramesTime > 0 && dt > 0f) {
+            for ((pkg, n) in frames) {
+                val before = lastFrames[pkg] ?: continue
+                val fps = (n - before) / dt
+                if (fps > 0.5f) {
+                    val name = procs.firstOrNull { it.pkg == pkg }?.displayName ?: pkg
+                    apps.add(GpuApp(pkg, name, 0L, fps))
+                }
+            }
+        }
+        lastFrames = frames
+        lastFramesTime = now
+        _state.update { it.copy(gpu = GpuState(true, GpuMode.FRAMES, apps.sortedByDescending { a -> a.fps })) }
+    }
+
+    // ---------------------------------------------------------------- pohon
+
+    fun toggleExpand(pid: Int) = _state.update {
+        it.copy(expanded = if (pid in it.expanded) it.expanded - pid else it.expanded + pid)
+    }
+
+    fun expandAll() = _state.update { it.copy(expanded = pidsWithChildren(it.processes)) }
+
+    fun collapseAll() = _state.update { it.copy(expanded = emptySet()) }
+
+    // ---------------------------------------------------------------- kill
+
+    fun kill(target: ProcessInfo, tree: Boolean) {
+        if (!target.killable || !shizuku.isReady) return
+        val victims = if (tree) {
+            subtreePostOrder(target, _state.value.processes)
+        } else {
+            listOf(target)
+        }
+
+        _state.update { st ->
+            st.copy(
+                kills = st.kills + victims.associate { it.pid to KillMark(it, KillStatus.KILLING) },
+                expanded = if (tree) st.expanded + victims.map { it.pid } else st.expanded,
+            )
+        }
+
+        viewModelScope.launch(Dispatchers.IO) {
+            val results = victims.map { it to shizuku.killPid(it.pid, 9) }
+            val rootRc = results.last().second
+
+            // Shell biasanya ditolak saat kill langsung ke aplikasi lain, jadi untuk
+            // proses yang gagal dicoba "am force-stop" pada paketnya (satu kali per paket).
+            val failedPkgs = results
+                .filter { it.second != 0 }
+                .mapNotNull { it.first.pkg }
+                .distinct()
+            val notes = ArrayList<String>()
+            for (pkg in failedPkgs) {
+                val out = shizuku.forceStop(pkg)
+                notes.add(
+                    when {
+                        out == null -> str(R.string.note_force_stop_unavailable, pkg)
+                        out.isEmpty() -> str(R.string.note_force_stop, pkg)
+                        else -> str(R.string.note_force_stop_failed, pkg, out)
+                    },
+                )
+            }
+            val forceStopNote = notes.joinToString("; ")
+
+            delay(1200)
+            sampleProcessesOnce()
+
+            val now = _state.value.processes
+            val survivors = victims.filter { v ->
+                now.any { it.pid == v.pid && it.startTicks == v.startTicks }
+            }
+            val survivorPids = survivors.map { it.pid }.toSet()
+            val victimPids = victims.map { it.pid }.toSet()
+
+            _state.update { st ->
+                st.copy(
+                    kills = st.kills.mapValues { (pid, m) ->
+                        if (pid in victimPids) {
+                            m.copy(status = if (pid in survivorPids) KillStatus.FAILED else KillStatus.DONE)
+                        } else {
+                            m
+                        }
+                    },
+                )
+            }
+
+            logKill(target, tree, victims.size, survivors.size, rootRc, forceStopNote)
+
+            delay(1300)
+            _state.update { st ->
+                st.copy(kills = st.kills.filterValues { it.status != KillStatus.DONE })
+            }
+        }
+    }
+
+    private fun logKill(
+        target: ProcessInfo,
+        tree: Boolean,
+        total: Int,
+        failed: Int,
+        rootRc: Int,
+        note: String,
+    ) {
+        val who = "${target.displayName} (PID ${target.pid})"
+        val ok = failed == 0
+        val msg = if (tree) {
+            str(R.string.log_kill_tree, who, total - 1, total - failed, failed)
+        } else if (ok) {
+            str(R.string.log_kill_ok, who)
+        } else {
+            str(R.string.log_kill_fail, who, errnoText(rootRc))
+        }
+        addLog("KILL", if (ok) "OK" else "FAIL", if (note.isEmpty()) msg else "$msg; $note")
+    }
+
+    private fun errnoText(rc: Int) = when (rc) {
+        0 -> str(R.string.err_signal_sent_alive)
+        1 -> str(R.string.err_denied)
+        3 -> str(R.string.err_not_found)
+        -1 -> str(R.string.err_shizuku_unavailable)
+        else -> str(R.string.err_errno, rc)
+    }
+
+    // ---------------------------------------------------------------- layanan
+
+    fun loadServices() {
+        _state.update { it.copy(servicesLoading = true, servicesError = null) }
+        viewModelScope.launch(Dispatchers.IO) {
+            val raw = shizuku.listServices()
+            if (raw == null) {
+                _state.update {
+                    it.copy(servicesLoading = false, servicesError = R.string.services_error_not_ready)
+                }
+                return@launch
+            }
+            val list = raw.lineSequence().mapNotNull { line ->
+                val p = line.split('\t', limit = 4)
+                if (p.size < 4 || p[0].isEmpty()) {
+                    null
+                } else {
+                    val pkg = p[0].substringBefore('/')
+                    ServiceInfo(
+                        component = p[0],
+                        pid = p[1].toIntOrNull(),
+                        foreground = p[2] == "1",
+                        processName = p[3],
+                        pkg = pkg,
+                        label = resolver.lookup(pkg)?.second,
+                    )
+                }
+            }.toList()
+            _state.update {
+                it.copy(
+                    services = list,
+                    servicesLoading = false,
+                    servicesError = if (list.isEmpty()) R.string.services_error_empty else null,
+                )
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- properti dan label
+
+    fun loadCmdline(pid: Int): String =
+        shizuku.readFile("/proc/$pid/cmdline")?.replace('\u0000', ' ')?.trim().orEmpty()
+
+    /** Beri nama label buatan. Nama kosong menghapusnya (kembali ke nama asli). */
+    fun setCustomLabel(key: String, name: String) {
+        val clean = name.trim().take(MAX_LABEL_LENGTH)
+        val map = _state.value.customLabels.toMutableMap()
+        if (clean.isEmpty()) map.remove(key) else map[key] = clean
+        labelStore.save(map)
+        _state.update { st ->
+            st.copy(
+                customLabels = map,
+                processes = st.processes.map {
+                    if (it.labelKey == key) it.copy(customLabel = map[key]) else it
+                },
+            )
+        }
+    }
+
+    // ---------------------------------------------------------------- log
+
+    private fun addLog(type: String, level: String, message: String) {
+        if (!_state.value.settings.logEnabled) return
+        val e = LogEntry(System.currentTimeMillis(), type, level, message)
+        _state.update { it.copy(logs = (listOf(e) + it.logs).take(MAX_LOGS)) }
+        viewModelScope.launch(Dispatchers.IO) { logger.append(e) }
+    }
+
+    fun refreshLogs() {
+        viewModelScope.launch(Dispatchers.IO) {
+            logger.flush()
+            val logs = logger.load()
+            _state.update { it.copy(logs = logs, logPermission = logger.hasPermission()) }
+        }
+    }
+
+    fun clearLogs() {
+        viewModelScope.launch(Dispatchers.IO) {
+            logger.clearAll()
+            _state.update { it.copy(logs = emptyList()) }
+        }
+    }
+
+    // ---------------------------------------------------------------- pengaturan dan lain-lain
+
+    fun setIntervalMs(ms: Long) = updateSettings { it.copy(intervalMs = ms) }
+
+    fun setThemeMode(mode: Int) = updateSettings { it.copy(themeMode = mode) }
+
+    fun setLogEnabled(enabled: Boolean) = updateSettings { it.copy(logEnabled = enabled) }
+
+    /** "" = ikuti sistem, "en", atau "id". Activity perlu dibuat ulang setelah ini. */
+    fun setLanguage(tag: String) = updateSettings { it.copy(language = tag) }
+
+    private fun updateSettings(change: (AppSettings) -> AppSettings) {
+        val s = change(_state.value.settings)
+        settingsStore.save(s)
+        _state.update { it.copy(settings = s) }
+    }
+
+    fun refreshShizuku(force: Boolean = false) = shizuku.refresh(force)
+
+    fun requestShizukuPermission() = shizuku.requestPermission()
+
+    fun refreshApps() {
+        viewModelScope.launch(Dispatchers.IO) { resolver.refresh() }
+    }
+
+    fun refreshRecentApps() {
+        viewModelScope.launch(Dispatchers.Default) {
+            val ctx = getApplication<Application>()
+            val granted = hasUsageAccess(ctx)
+            val apps = if (granted) {
+                try {
+                    loadRecentApps(ctx)
+                } catch (e: Exception) {
+                    emptyList()
+                }
+            } else {
+                emptyList()
+            }
+            _state.update { it.copy(usageAccess = granted, recentApps = apps) }
+        }
+    }
+
+    override fun onCleared() {
+        shizuku.close()
+        super.onCleared()
+    }
+
+    private companion object {
+        const val HISTORY_SIZE = 60
+        const val MAX_LOGS = 2000
+        const val MAX_LABEL_LENGTH = 40
+        const val GPU_INTERVAL_MS = 5000L
+        val WHOLE_DISK = Regex("sd[a-z]+|mmcblk\\d+|nvme\\d+n\\d+|vd[a-z]+")
+    }
+}
