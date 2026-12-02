@@ -236,6 +236,9 @@
     <string name="frozen_warn_message">These apps are frozen and cannot be opened: %1$s. Restore them now?</string>
     <string name="frozen_warn_restore">Restore all</string>
     <string name="frozen_warn_later">Later</string>
+    <string name="set_suspended_title">Suspended apps on this phone</string>
+    <string name="set_suspended_note">Includes apps frozen by this app and, possibly, apps suspended by other tools such as Digital Wellbeing.</string>
+    <string name="btn_restore">Restore</string>
     <string name="toast_mode_ok">%1$s: %2$s</string>
     <string name="toast_mode_fail">%1$s could not be applied</string>
 </resources>

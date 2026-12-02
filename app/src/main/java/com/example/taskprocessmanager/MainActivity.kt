@@ -79,6 +79,7 @@ class MainActivity : ComponentActivity() {
         vm.refreshShizuku()
         vm.refreshApps()
         vm.refreshLogs()
+        vm.refreshSuspended()
     }
 
     override fun onStop() {

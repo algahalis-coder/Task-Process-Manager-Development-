@@ -107,6 +107,34 @@ fun SettingsScreen(ui: UiState, vm: MonitorViewModel) {
             enabled = ui.modes.isNotEmpty() && ui.shizuku == ShizukuStatus.READY,
         ) { Text(stringResource(R.string.restore_all)) }
 
+        if (ui.suspended.isNotEmpty()) {
+            Text(
+                stringResource(R.string.set_suspended_title),
+                style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.padding(top = 8.dp),
+            )
+            Text(stringResource(R.string.set_suspended_note), style = MaterialTheme.typography.bodySmall)
+            ui.suspended.forEach { pkg ->
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    AppIcon(pkg, vm.resolver, 28.dp)
+                    Text(
+                        vm.resolver.label(pkg),
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+                        maxLines = 1,
+                    )
+                    OutlinedButton(
+                        onClick = { vm.restoreMode(pkg) },
+                        enabled = ui.shizuku == ShizukuStatus.READY,
+                    ) { Text(stringResource(R.string.btn_restore)) }
+                }
+            }
+        }
+
         Header(stringResource(R.string.set_update_speed))
         Row(
             Modifier.horizontalScroll(rememberScrollState()),

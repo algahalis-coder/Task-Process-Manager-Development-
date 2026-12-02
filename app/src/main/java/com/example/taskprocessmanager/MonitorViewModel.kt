@@ -83,6 +83,8 @@ data class UiState(
     val customLabels: Map<String, String> = emptyMap(),
     /** Mode per paket (hanya yang bukan Normal). */
     val modes: Map<String, Int> = emptyMap(),
+    /** Paket yang sedang disuspend di HP ini (dari sistem, termasuk yang dibekukan di luar daftar mode). */
+    val suspended: List<String> = emptyList(),
     val settings: AppSettings = AppSettings(),
 )
 
@@ -526,6 +528,23 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------------------------------------------------------------- mode
 
+    /** Cari aplikasi yang sedang disuspend. Tidak butuh Shizuku. */
+    fun refreshSuspended() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val pm = getApplication<Application>().packageManager
+            val list = try {
+                @Suppress("DEPRECATION")
+                pm.getInstalledApplications(0)
+                    .map { it.packageName }
+                    .filter { it != selfPkg && try { pm.isPackageSuspended(it) } catch (e: Exception) { false } }
+                    .sortedBy { resolver.label(it).lowercase() }
+            } catch (e: Exception) {
+                emptyList()
+            }
+            _state.update { it.copy(suspended = list) }
+        }
+    }
+
     /** True jika aplikasi ini terlalu penting untuk dihentikan atau dibekukan. */
     fun isModeProtected(pkg: String): Boolean = pkg in protectedPackages(getApplication())
 
@@ -576,6 +595,7 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
                 delay(1200)
                 sampleProcessesOnce()
             }
+            refreshSuspended()
         }
     }
 

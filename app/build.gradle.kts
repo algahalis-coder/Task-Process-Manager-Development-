@@ -16,6 +16,17 @@ android {
         versionName = "1.0"
     }
 
+    // Kunci tanda tangan tetap (ikut di repositori) supaya tiap build bisa dipasang menimpa
+    // build sebelumnya. Tanpa ini, setiap build di GitHub memakai kunci acak yang berbeda.
+    signingConfigs {
+        getByName("debug") {
+            storeFile = file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false

@@ -236,6 +236,9 @@
     <string name="frozen_warn_message">Aplikasi ini sedang beku dan tidak bisa dibuka: %1$s. Pulihkan sekarang?</string>
     <string name="frozen_warn_restore">Pulihkan semua</string>
     <string name="frozen_warn_later">Nanti</string>
+    <string name="set_suspended_title">Aplikasi yang sedang disuspend di HP ini</string>
+    <string name="set_suspended_note">Termasuk aplikasi yang dibekukan aplikasi ini, dan mungkin aplikasi yang disuspend alat lain seperti Digital Wellbeing.</string>
+    <string name="btn_restore">Pulihkan</string>
     <string name="toast_mode_ok">%1$s: %2$s</string>
     <string name="toast_mode_fail">%1$s tidak bisa diterapkan</string>
 </resources>
