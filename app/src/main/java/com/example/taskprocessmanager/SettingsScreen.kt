@@ -38,7 +38,7 @@ private fun Context.findActivity(): Activity? {
 
 /** Halaman Settings. */
 @Composable
-fun SettingsScreen(ui: UiState, vm: MonitorViewModel) {
+fun SettingsScreen(ui: UiState, vm: MonitorViewModel, auth: AuthController) {
     val context = LocalContext.current
     val s = ui.settings
 
@@ -92,6 +92,8 @@ fun SettingsScreen(ui: UiState, vm: MonitorViewModel) {
             stringResource(if (s.treeMode == 0) R.string.tree_app_note else R.string.tree_real_note),
             style = MaterialTheme.typography.bodySmall,
         )
+
+        LockSection(ui, vm, auth)
 
         Header(stringResource(R.string.set_modes))
         Text(
@@ -204,6 +206,117 @@ fun SettingsScreen(ui: UiState, vm: MonitorViewModel) {
             granted = ui.usageAccess,
             onOpen = { context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) },
         )
+    }
+}
+
+/** Bagian Kunci Aplikasi: dua jalur kunci dan izin yang dikunci. */
+@Composable
+private fun LockSection(ui: UiState, vm: MonitorViewModel, auth: AuthController) {
+    val s = ui.settings
+    val phoneOk = auth.phoneSecure()
+    val active = auth.isActive(s)
+
+    Header(stringResource(R.string.lock_section))
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(stringResource(R.string.lock_enable), modifier = Modifier.weight(1f))
+        Switch(
+            checked = s.lockEnabled,
+            onCheckedChange = { on ->
+                if (on) {
+                    // Pilih jalur: kunci HP bila ada, kalau tidak PIN aplikasi.
+                    val source = if (phoneOk) 0 else 1
+                    val finish = {
+                        vm.setLockConfig { it.copy(lockEnabled = true, lockSource = source) }
+                        vm.setLocked(false)
+                    }
+                    if (source == 1 && !auth.pinStore.isSet()) {
+                        auth.setupPin { ok -> if (ok) finish() }
+                    } else {
+                        // Buktikan dulu bahwa jalurnya berfungsi, supaya tidak terkunci di luar.
+                        auth.verify(source) { finish() }
+                    }
+                } else {
+                    auth.guard(LockKind.SETTINGS) { vm.setLockConfig { it.copy(lockEnabled = false) } }
+                }
+            },
+        )
+    }
+    Text(stringResource(R.string.lock_enable_note), style = MaterialTheme.typography.bodySmall)
+
+    if (s.lockEnabled && !active) {
+        Text(
+            stringResource(R.string.lock_inactive_note),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error,
+        )
+    }
+
+    Text(stringResource(R.string.lock_path), style = MaterialTheme.typography.titleSmall)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilterChip(
+            selected = s.lockSource == 0,
+            enabled = phoneOk,
+            onClick = {
+                if (s.lockSource != 0) {
+                    val change = { vm.setLockConfig { it.copy(lockSource = 0) } }
+                    if (s.lockEnabled) auth.guard(LockKind.SETTINGS) { change() } else change()
+                }
+            },
+            label = { Text(stringResource(R.string.lock_path_phone)) },
+        )
+        FilterChip(
+            selected = s.lockSource == 1,
+            onClick = {
+                if (s.lockSource != 1) {
+                    val switchTo = {
+                        if (auth.pinStore.isSet()) {
+                            vm.setLockConfig { it.copy(lockSource = 1) }
+                        } else {
+                            auth.setupPin { ok -> if (ok) vm.setLockConfig { it.copy(lockSource = 1) } }
+                        }
+                    }
+                    if (s.lockEnabled) auth.guard(LockKind.SETTINGS) { switchTo() } else switchTo()
+                }
+            },
+            label = { Text(stringResource(R.string.lock_path_pin)) },
+        )
+    }
+    if (!phoneOk) {
+        Text(stringResource(R.string.lock_phone_none), style = MaterialTheme.typography.bodySmall)
+    }
+    if (s.lockSource == 1 || auth.pinStore.isSet()) {
+        OutlinedButton(onClick = {
+            val change = { auth.setupPin { } }
+            if (s.lockEnabled) auth.guard(LockKind.SETTINGS) { change() } else change()
+        }) { Text(stringResource(R.string.lock_change_pin)) }
+        Text(stringResource(R.string.lock_forgot_note), style = MaterialTheme.typography.bodySmall)
+    }
+
+    Text(stringResource(R.string.lock_perms), style = MaterialTheme.typography.titleSmall)
+    LockSwitch(R.string.lock_perm_open, s.lockOpen) { v -> lockChange(s, auth) { vm.setLockConfig { it.copy(lockOpen = v) } } }
+    LockSwitch(R.string.lock_perm_mode, s.lockMode) { v -> lockChange(s, auth) { vm.setLockConfig { it.copy(lockMode = v) } } }
+    LockSwitch(R.string.lock_perm_tree, s.lockTree) { v -> lockChange(s, auth) { vm.setLockConfig { it.copy(lockTree = v) } } }
+    LockSwitch(R.string.lock_perm_system, s.lockSystem) { v -> lockChange(s, auth) { vm.setLockConfig { it.copy(lockSystem = v) } } }
+    Text(stringResource(R.string.lock_perm_note), style = MaterialTheme.typography.bodySmall)
+}
+
+private fun lockChange(s: AppSettings, auth: AuthController, change: () -> Unit) {
+    if (s.lockEnabled) auth.guard(LockKind.SETTINGS) { change() } else change()
+}
+
+@Composable
+private fun LockSwitch(labelRes: Int, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(stringResource(labelRes), modifier = Modifier.weight(1f))
+        Switch(checked = checked, onCheckedChange = onChange)
     }
 }
 

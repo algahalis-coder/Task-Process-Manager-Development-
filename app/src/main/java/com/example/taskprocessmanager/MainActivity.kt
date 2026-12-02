@@ -46,6 +46,7 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
 
     private val vm: MonitorViewModel by viewModels()
+    private lateinit var auth: AuthController
 
     /** Pasang bahasa pilihan pengguna (Ikuti sistem / English / Indonesia). */
     override fun attachBaseContext(newBase: Context) {
@@ -54,6 +55,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        auth = AuthController(this, vm)
         setContent {
             val ui by vm.state.collectAsStateWithLifecycle()
             val dark = when (ui.settings.themeMode) {
@@ -62,13 +64,14 @@ class MainActivity : ComponentActivity() {
                 else -> isSystemInDarkTheme()
             }
             MaterialTheme(colorScheme = if (dark) darkColorScheme() else lightColorScheme()) {
-                MonitorApp(vm)
+                MonitorApp(vm, auth)
             }
         }
     }
 
     override fun onStart() {
         super.onStart()
+        vm.relockIfStale()
         vm.start()
     }
 
@@ -84,6 +87,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
+        vm.markBackground()
         vm.stop()
     }
 }
@@ -100,7 +104,7 @@ private val menuItems: List<Pair<Int, Int>> = listOf(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MonitorApp(vm: MonitorViewModel) {
+fun MonitorApp(vm: MonitorViewModel, auth: AuthController) {
     val ui by vm.state.collectAsStateWithLifecycle()
     var screen by rememberSaveable { mutableIntStateOf(Screens.PROCESS) }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
@@ -155,13 +159,20 @@ fun MonitorApp(vm: MonitorViewModel) {
                     Screens.BACKGROUND -> BackgroundScreen(ui, vm, actions)
                     Screens.PERFORMANCE -> PerformanceScreen(ui)
                     Screens.LOG -> LogScreen(ui, vm)
-                    Screens.SETTINGS -> SettingsScreen(ui, vm)
+                    Screens.SETTINGS -> SettingsScreen(ui, vm, auth)
                 }
             }
         }
     }
 
-    ProcessDialogs(actions, ui, vm)
+    ProcessDialogs(actions, ui, vm, auth)
+    PinDialog(auth)
+    PinSetupDialog(auth)
+
+    // Layar kunci menutupi seluruh aplikasi sampai verifikasi berhasil.
+    if (ui.locked && auth.isActive(ui.settings) && ui.settings.lockOpen) {
+        LockScreen(auth)
+    }
 
     // Peringatan jika masih ada aplikasi beku, supaya tidak ada yang terlupa.
     var warnDismissed by rememberSaveable { mutableStateOf(false) }

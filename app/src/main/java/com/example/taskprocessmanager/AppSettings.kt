@@ -12,6 +12,14 @@ data class AppSettings(
     val language: String = "",
     /** 0 = Pohon Aplikasi (bawaan), 1 = Pohon Asli (PPID sungguhan). */
     val treeMode: Int = 0,
+    /** Kunci Aplikasi: mati secara bawaan. */
+    val lockEnabled: Boolean = false,
+    /** 0 = kunci layar / sidik jari HP, 1 = PIN milik aplikasi. */
+    val lockSource: Int = 0,
+    val lockOpen: Boolean = true,
+    val lockMode: Boolean = true,
+    val lockTree: Boolean = true,
+    val lockSystem: Boolean = true,
 )
 
 class SettingsStore(context: Context) {
@@ -24,6 +32,12 @@ class SettingsStore(context: Context) {
         logEnabled = prefs.getBoolean("log", true),
         language = prefs.getString("language", "") ?: "",
         treeMode = prefs.getInt("tree_mode", 0),
+        lockEnabled = prefs.getBoolean("lock_enabled", false),
+        lockSource = prefs.getInt("lock_source", 0),
+        lockOpen = prefs.getBoolean("lock_open", true),
+        lockMode = prefs.getBoolean("lock_mode", true),
+        lockTree = prefs.getBoolean("lock_tree", true),
+        lockSystem = prefs.getBoolean("lock_system", true),
     )
 
     fun save(s: AppSettings) {
@@ -33,6 +47,12 @@ class SettingsStore(context: Context) {
             .putBoolean("log", s.logEnabled)
             .putString("language", s.language)
             .putInt("tree_mode", s.treeMode)
+            .putBoolean("lock_enabled", s.lockEnabled)
+            .putInt("lock_source", s.lockSource)
+            .putBoolean("lock_open", s.lockOpen)
+            .putBoolean("lock_mode", s.lockMode)
+            .putBoolean("lock_tree", s.lockTree)
+            .putBoolean("lock_system", s.lockSystem)
             .apply()
     }
 }

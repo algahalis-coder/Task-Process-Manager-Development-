@@ -86,6 +86,8 @@ data class UiState(
     /** Paket yang sedang disuspend di HP ini (dari sistem, termasuk yang dibekukan di luar daftar mode). */
     val suspended: List<String> = emptyList(),
     val settings: AppSettings = AppSettings(),
+    /** Terkunci saat aplikasi baru dibuka (hanya berlaku bila Kunci Aplikasi aktif). */
+    val locked: Boolean = true,
 )
 
 class MonitorViewModel(app: Application) : AndroidViewModel(app) {
@@ -692,6 +694,25 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setThemeMode(mode: Int) = updateSettings { it.copy(themeMode = mode) }
 
+    /** Ubah pengaturan Kunci Aplikasi. Panggil hanya setelah verifikasi berhasil. */
+    fun setLockConfig(change: (AppSettings) -> AppSettings) = updateSettings(change)
+
+    fun setLocked(locked: Boolean) = _state.update { it.copy(locked = locked) }
+
+    /** Waktu terakhir aksi berbahaya diverifikasi (untuk masa tenggang). */
+    var lastActionAuth = 0L
+
+    private var backgroundAt = 0L
+
+    fun markBackground() {
+        backgroundAt = SystemClock.elapsedRealtime()
+    }
+
+    /** Kunci lagi jika aplikasi ditinggalkan lebih dari 30 detik. */
+    fun relockIfStale() {
+        if (backgroundAt > 0 && SystemClock.elapsedRealtime() - backgroundAt > RELOCK_AFTER_MS) setLocked(true)
+    }
+
     fun setLogEnabled(enabled: Boolean) = updateSettings { it.copy(logEnabled = enabled) }
 
     /** 0 = Pohon Aplikasi, 1 = Pohon Asli. Cabang yang terbuka diatur ulang sesuai tampilan. */
@@ -744,6 +765,7 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
 
     private companion object {
         const val TREE_REAL = 1
+        const val RELOCK_AFTER_MS = 30_000L
         const val HISTORY_SIZE = 60
         const val MAX_LOGS = 2000
         const val MAX_LABEL_LENGTH = 40

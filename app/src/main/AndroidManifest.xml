@@ -17,6 +17,9 @@
         android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
         tools:ignore="ScopedStorage" />
 
+    <!-- Verifikasi dengan kunci layar / sidik jari HP untuk Kunci Aplikasi -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+
     <!-- Agar bisa mendeteksi / membuka aplikasi Shizuku -->
     <queries>
         <package android:name="moe.shizuku.privileged.api" />

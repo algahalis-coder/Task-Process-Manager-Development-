@@ -64,12 +64,12 @@ class ProcessActionState {
 }
 
 @Composable
-fun ProcessDialogs(state: ProcessActionState, ui: UiState, vm: MonitorViewModel) {
+fun ProcessDialogs(state: ProcessActionState, ui: UiState, vm: MonitorViewModel, auth: AuthController) {
     state.menu?.let { p ->
         ActionMenuDialog(
             p = p,
             onKill = { state.menu = null; state.confirmKill = p },
-            onKillTree = { state.menu = null; state.confirmTree = p },
+            onKillTree = { state.menu = null; auth.guard(LockKind.TREE) { state.confirmTree = p } },
             onProps = { state.menu = null; state.props = p },
             onCancel = { state.menu = null },
             showMode = state.modeAllowed,
@@ -83,7 +83,15 @@ fun ProcessDialogs(state: ProcessActionState, ui: UiState, vm: MonitorViewModel)
             p = p,
             current = current,
             isProtected = p.pkg?.let { vm.isModeProtected(it) } ?: false,
-            onPick = { mode -> state.modePicker = null; state.confirmMode = p to mode },
+            onPick = { mode ->
+                state.modePicker = null
+                // Mengembalikan ke Normal tidak pernah dikunci; mengubah ke mode lain bisa dikunci.
+                if (mode == Modes.NORMAL) {
+                    state.confirmMode = p to mode
+                } else {
+                    auth.guard(LockKind.MODE) { state.confirmMode = p to mode }
+                }
+            },
             onCancel = { state.modePicker = null },
         )
     }
@@ -121,7 +129,7 @@ fun ProcessDialogs(state: ProcessActionState, ui: UiState, vm: MonitorViewModel)
             ui = ui,
             vm = vm,
             onKill = { state.props = null; state.confirmKill = it },
-            onKillTree = { state.props = null; state.confirmTree = it },
+            onKillTree = { state.props = null; auth.guard(LockKind.TREE) { state.confirmTree = it } },
             onClose = { state.props = null },
         )
     }
