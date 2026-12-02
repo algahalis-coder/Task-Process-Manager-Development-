@@ -75,9 +75,11 @@ fun ServiceScreen(ui: UiState, vm: MonitorViewModel) {
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             if (s.label != null) {
-                                AppIcon(s.pkg, vm.resolver, 32.dp)
-                                Spacer(Modifier.width(10.dp))
+                                ServiceAppIcon(s.pkg, vm.resolver, 32.dp)
+                            } else {
+                                ServiceIcon(32.dp)
                             }
+                            Spacer(Modifier.width(10.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(title, style = MaterialTheme.typography.titleSmall)
                                 Text(

@@ -5,14 +5,17 @@ import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.util.LruCache
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
@@ -91,11 +94,36 @@ class AppResolver(context: Context) {
     }
 }
 
-/** Ikon aplikasi; kosong (hanya ruang) jika paket null atau ikon tidak ada. */
+/** Ikon roda gigi empat warna di kotak abu-abu, untuk proses sistem. */
+@Composable
+fun SystemIcon(size: Dp = 28.dp) {
+    Image(painterResource(R.drawable.ic_system), contentDescription = null, modifier = Modifier.size(size))
+}
+
+/** Ikon Layanan untuk layanan yang tidak punya ikon aplikasi. */
+@Composable
+fun ServiceIcon(size: Dp = 32.dp) {
+    Image(painterResource(R.drawable.ic_service), contentDescription = null, modifier = Modifier.size(size))
+}
+
+/** Ikon aplikasi dengan lencana roda gigi kecil di kanan bawah (untuk layanan milik aplikasi). */
+@Composable
+fun ServiceAppIcon(pkg: String, resolver: AppResolver, size: Dp = 32.dp) {
+    Box(Modifier.size(size)) {
+        AppIcon(pkg, resolver, size)
+        Image(
+            painterResource(R.drawable.ic_service_badge),
+            contentDescription = null,
+            modifier = Modifier.size(size * 0.5f).align(Alignment.BottomEnd),
+        )
+    }
+}
+
+/** Ikon aplikasi; proses sistem (paket null) memakai ikon roda gigi; kosong jika ikon tidak ada. */
 @Composable
 fun AppIcon(pkg: String?, resolver: AppResolver, size: Dp = 28.dp) {
     if (pkg == null) {
-        Spacer(Modifier.size(size))
+        SystemIcon(size)
         return
     }
     val bmp by produceState(resolver.cachedIcon(pkg), pkg) {
