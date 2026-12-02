@@ -82,6 +82,7 @@ fun ProcessDialogs(state: ProcessActionState, ui: UiState, vm: MonitorViewModel)
         ModePickerDialog(
             p = p,
             current = current,
+            isProtected = p.pkg?.let { vm.isModeProtected(it) } ?: false,
             onPick = { mode -> state.modePicker = null; state.confirmMode = p to mode },
             onCancel = { state.modePicker = null },
         )
@@ -171,6 +172,7 @@ private fun ActionMenuDialog(
 private fun ModePickerDialog(
     p: ProcessInfo,
     current: Int,
+    isProtected: Boolean,
     onPick: (Int) -> Unit,
     onCancel: () -> Unit,
 ) {
@@ -186,10 +188,11 @@ private fun ModePickerDialog(
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Modes.all.forEach { mode ->
                     val selected = mode == current
+                    val blocked = isProtected && (mode == Modes.SLEEPING || mode == Modes.FROZEN)
                     Column(
                         Modifier
                             .fillMaxWidth()
-                            .clickable(enabled = !selected) { onPick(mode) }
+                            .clickable(enabled = !selected && !blocked) { onPick(mode) }
                             .padding(horizontal = 4.dp, vertical = 10.dp),
                     ) {
                         Text(
@@ -197,14 +200,14 @@ private fun ModePickerDialog(
                                 if (selected) "  ✓ " + stringResource(R.string.mode_current) else "",
                             style = MaterialTheme.typography.bodyLarge,
                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                            color = if (selected) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurface
+                            color = when {
+                                selected -> MaterialTheme.colorScheme.primary
+                                blocked -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                                else -> MaterialTheme.colorScheme.onSurface
                             },
                         )
                         Text(
-                            stringResource(Modes.descRes(mode)),
+                            stringResource(if (blocked) R.string.mode_protected_note else Modes.descRes(mode)),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

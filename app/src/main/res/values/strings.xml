@@ -219,12 +219,23 @@
     <string name="mode_confirm_title">Apply %1$s?</string>
     <string name="mode_confirm_efficiency">%1$s will be limited in the background to save CPU, RAM and battery. It still works normally while you use it.</string>
     <string name="mode_confirm_sleeping">%1$s will be stopped now and cannot wake up by itself (no sync or notifications) until you open it again. Are you sure?</string>
-    <string name="mode_confirm_frozen">%1$s will be stopped and suspended. It cannot be opened until you set Normal Mode. Are you sure?</string>
+    <string name="mode_confirm_frozen">%1$s will be stopped and suspended. It cannot be opened until you restore it: Background Process → Apps with a mode → Restore to Normal (or Settings → App modes). Are you sure?</string>
     <string name="mode_confirm_free">%1$s will be excluded from battery saving and can keep running in the background.</string>
     <string name="mode_confirm_normal">%1$s will go back to the default system settings.</string>
     <string name="log_mode_ok">%1$s applied to %2$s</string>
     <string name="log_mode_fail">%1$s failed for %2$s</string>
     <string name="log_mode_partial">steps that failed: %1$s</string>
+    <string name="modes_section_title">Apps with a mode</string>
+    <string name="btn_restore_normal">Restore to Normal</string>
+    <string name="restore_all">Restore all to Normal</string>
+    <string name="set_modes">App modes</string>
+    <string name="set_modes_none">No app has a mode right now.</string>
+    <string name="set_modes_count">%1$d apps have a mode.</string>
+    <string name="mode_protected_note">This app is essential to the phone, so it cannot be stopped or frozen.</string>
+    <string name="frozen_warn_title">Frozen apps found</string>
+    <string name="frozen_warn_message">These apps are frozen and cannot be opened: %1$s. Restore them now?</string>
+    <string name="frozen_warn_restore">Restore all</string>
+    <string name="frozen_warn_later">Later</string>
     <string name="toast_mode_ok">%1$s: %2$s</string>
     <string name="toast_mode_fail">%1$s could not be applied</string>
 </resources>

@@ -219,12 +219,23 @@
     <string name="mode_confirm_title">Terapkan %1$s?</string>
     <string name="mode_confirm_efficiency">%1$s akan dibatasi di latar belakang untuk menghemat CPU, RAM, dan baterai. Saat kamu pakai tetap normal.</string>
     <string name="mode_confirm_sleeping">%1$s akan dihentikan sekarang dan tidak bisa bangun sendiri (tanpa sinkronisasi dan notifikasi) sampai kamu membukanya lagi. Apakah kamu yakin?</string>
-    <string name="mode_confirm_frozen">%1$s akan dihentikan dan disuspend. Aplikasi tidak bisa dibuka sampai kamu pilih Mode Normal. Apakah kamu yakin?</string>
+    <string name="mode_confirm_frozen">%1$s akan dihentikan dan disuspend. Aplikasi tidak bisa dibuka sampai kamu mengembalikannya: Proses Latar Belakang → Aplikasi dengan Mode → Kembalikan ke Normal (atau Pengaturan → Mode aplikasi). Apakah kamu yakin?</string>
     <string name="mode_confirm_free">%1$s akan dikecualikan dari penghematan baterai dan boleh terus jalan di latar belakang.</string>
     <string name="mode_confirm_normal">%1$s akan dikembalikan ke pengaturan bawaan sistem.</string>
     <string name="log_mode_ok">%1$s diterapkan ke %2$s</string>
     <string name="log_mode_fail">%1$s gagal untuk %2$s</string>
     <string name="log_mode_partial">langkah yang gagal: %1$s</string>
+    <string name="modes_section_title">Aplikasi dengan Mode</string>
+    <string name="btn_restore_normal">Kembalikan ke Normal</string>
+    <string name="restore_all">Kembalikan semua ke Normal</string>
+    <string name="set_modes">Mode aplikasi</string>
+    <string name="set_modes_none">Belum ada aplikasi yang diberi mode.</string>
+    <string name="set_modes_count">%1$d aplikasi sedang diberi mode.</string>
+    <string name="mode_protected_note">Aplikasi ini penting bagi HP, jadi tidak boleh dihentikan atau dibekukan.</string>
+    <string name="frozen_warn_title">Ada aplikasi beku</string>
+    <string name="frozen_warn_message">Aplikasi ini sedang beku dan tidak bisa dibuka: %1$s. Pulihkan sekarang?</string>
+    <string name="frozen_warn_restore">Pulihkan semua</string>
+    <string name="frozen_warn_later">Nanti</string>
     <string name="toast_mode_ok">%1$s: %2$s</string>
     <string name="toast_mode_fail">%1$s tidak bisa diterapkan</string>
 </resources>

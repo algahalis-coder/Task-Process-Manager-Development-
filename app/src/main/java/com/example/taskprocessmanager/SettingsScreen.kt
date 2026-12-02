@@ -93,6 +93,20 @@ fun SettingsScreen(ui: UiState, vm: MonitorViewModel) {
             style = MaterialTheme.typography.bodySmall,
         )
 
+        Header(stringResource(R.string.set_modes))
+        Text(
+            if (ui.modes.isEmpty()) {
+                stringResource(R.string.set_modes_none)
+            } else {
+                stringResource(R.string.set_modes_count, ui.modes.size)
+            },
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        OutlinedButton(
+            onClick = { vm.restoreAllModes() },
+            enabled = ui.modes.isNotEmpty() && ui.shizuku == ShizukuStatus.READY,
+        ) { Text(stringResource(R.string.restore_all)) }
+
         Header(stringResource(R.string.set_update_speed))
         Row(
             Modifier.horizontalScroll(rememberScrollState()),

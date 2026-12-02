@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -22,6 +23,7 @@ import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -30,6 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -158,4 +161,26 @@ fun MonitorApp(vm: MonitorViewModel) {
     }
 
     ProcessDialogs(actions, ui, vm)
+
+    // Peringatan jika masih ada aplikasi beku, supaya tidak ada yang terlupa.
+    var warnDismissed by rememberSaveable { mutableStateOf(false) }
+    val frozen = ui.modes.filterValues { it == Modes.FROZEN }.keys
+    if (frozen.isNotEmpty() && !warnDismissed) {
+        AlertDialog(
+            onDismissRequest = { warnDismissed = true },
+            title = { Text(stringResource(R.string.frozen_warn_title)) },
+            text = {
+                Text(stringResource(R.string.frozen_warn_message, frozen.joinToString(", ") { vm.resolver.label(it) }))
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    warnDismissed = true
+                    frozen.forEach { vm.restoreMode(it) }
+                }) { Text(stringResource(R.string.frozen_warn_restore)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { warnDismissed = true }) { Text(stringResource(R.string.frozen_warn_later)) }
+            },
+        )
+    }
 }

@@ -526,11 +526,28 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------------------------------------------------------------- mode
 
+    /** True jika aplikasi ini terlalu penting untuk dihentikan atau dibekukan. */
+    fun isModeProtected(pkg: String): Boolean = pkg in protectedPackages(getApplication())
+
     /** Terapkan [mode] ke aplikasi milik [target] (per paket, bukan per proses). */
     fun setMode(target: ProcessInfo, mode: Int) {
         val pkg = target.pkg ?: return
-        if (!target.killable || !shizuku.isReady) return
-        val who = "${target.displayName} ($pkg)"
+        if (!target.killable) return
+        applyModeTo(pkg, target.displayName, mode)
+    }
+
+    /** Kembalikan satu aplikasi ke Mode Normal (dipakai daftar "Aplikasi dengan Mode"). */
+    fun restoreMode(pkg: String) = applyModeTo(pkg, resolver.label(pkg), Modes.NORMAL)
+
+    /** Kembalikan semua aplikasi yang sedang diberi mode ke Normal. */
+    fun restoreAllModes() {
+        _state.value.modes.keys.toList().forEach { restoreMode(it) }
+    }
+
+    private fun applyModeTo(pkg: String, name: String, mode: Int) {
+        if (!shizuku.isReady) return
+        if ((mode == Modes.SLEEPING || mode == Modes.FROZEN) && isModeProtected(pkg)) return
+        val who = "$name ($pkg)"
         val modeName = str(Modes.nameRes(mode))
         viewModelScope.launch(Dispatchers.IO) {
             val out = shizuku.applyMode(pkg, mode)
@@ -544,14 +561,16 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
                 return@launch
             }
 
-            val map = _state.value.modes.toMutableMap()
-            if (mode == Modes.NORMAL) map.remove(pkg) else map[pkg] = mode
-            modeStore.save(map)
-            _state.update { it.copy(modes = map) }
+            _state.update { st ->
+                val m = st.modes.toMutableMap()
+                if (mode == Modes.NORMAL) m.remove(pkg) else m[pkg] = mode
+                st.copy(modes = m)
+            }
+            modeStore.save(_state.value.modes)
 
             val note = if (failedSteps.isEmpty()) "" else "; " + str(R.string.log_mode_partial, failedSteps.joinToString(", "))
             addLog("MODE", if (failedSteps.isEmpty()) "OK" else "INFO", str(R.string.log_mode_ok, modeName, who) + note)
-            toast(str(R.string.toast_mode_ok, modeName, target.displayName))
+            toast(str(R.string.toast_mode_ok, modeName, name))
 
             if (mode == Modes.SLEEPING || mode == Modes.FROZEN) {
                 delay(1200)

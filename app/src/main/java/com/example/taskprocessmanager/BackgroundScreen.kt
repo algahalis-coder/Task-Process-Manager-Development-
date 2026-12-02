@@ -5,10 +5,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -17,6 +21,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -75,6 +80,7 @@ fun BackgroundScreen(ui: UiState, vm: MonitorViewModel, actions: ProcessActionSt
         }
 
         Column(Modifier.fillMaxSize()) {
+            ModeAppsSection(ui, vm)
             Row(
                 Modifier
                     .horizontalScroll(rememberScrollState())
@@ -132,6 +138,50 @@ fun BackgroundScreen(ui: UiState, vm: MonitorViewModel, actions: ProcessActionSt
                 modes = ui.modes,
                 modifier = Modifier.weight(1f),
             )
+        }
+    }
+}
+
+/** Daftar aplikasi yang sedang diberi mode (termasuk yang beku dan tidak jalan), dengan tombol pemulihan. */
+@Composable
+private fun ModeAppsSection(ui: UiState, vm: MonitorViewModel) {
+    if (ui.modes.isEmpty()) return
+    val ctx = LocalContext.current
+    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
+        Text(
+            stringResource(R.string.modes_section_title),
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.primary,
+        )
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(max = 168.dp)
+                .verticalScroll(rememberScrollState()),
+        ) {
+            ui.modes.entries.sortedBy { vm.resolver.label(it.key).lowercase() }.forEach { (pkg, mode) ->
+                Row(
+                    Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    AppIcon(pkg, vm.resolver, 28.dp)
+                    Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
+                        Text(
+                            vm.resolver.label(pkg),
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 1,
+                        )
+                        Text(
+                            "[" + ctx.getString(Modes.shortRes(mode)) + "]",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    OutlinedButton(onClick = { vm.restoreMode(pkg) }) {
+                        Text(stringResource(R.string.btn_restore_normal), maxLines = 1)
+                    }
+                }
+            }
         }
     }
 }
