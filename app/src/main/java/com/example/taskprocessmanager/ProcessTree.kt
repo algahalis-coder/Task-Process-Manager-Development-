@@ -66,3 +66,81 @@ fun withKillGhosts(list: List<ProcessInfo>, kills: Map<Int, KillMark>): List<Pro
         .map { it.info }
     return if (ghosts.isEmpty()) list else list + ghosts
 }
+
+// ---------------------------------------------------------------- Pohon Aplikasi
+
+/** PID palsu untuk baris kelompok "Sistem" (negatif, supaya tidak bentrok dengan PID asli). */
+const val SYSTEM_GROUP_PID = -1000
+
+/** Proses utama sebuah aplikasi: yang namanya sama dengan paket, atau PID terkecil. */
+private fun mainOf(group: List<ProcessInfo>): ProcessInfo =
+    group.firstOrNull { it.name == it.pkg } ?: group.minByOrNull { it.pid }!!
+
+/**
+ * Pohon Aplikasi: tiap aplikasi satu baris di atas, proses :sub-nya di bawahnya,
+ * semua proses sistem dikumpulkan di kelompok "Sistem" paling bawah.
+ */
+fun buildAppTreeRows(list: List<ProcessInfo>, expanded: Set<Int>, systemLabel: String): List<TreeRow> {
+    val apps = list.filter { it.pkg != null && it.label != null }.groupBy { it.pkg!! }
+    val system = list.filter { it.pkg == null || it.label == null }.sortedBy { it.pid }
+
+    val out = ArrayList<TreeRow>(list.size + 1)
+
+    apps.values
+        .map { group -> mainOf(group) to group }
+        .sortedBy { (main, _) -> main.displayName.lowercase() }
+        .forEach { (main, group) ->
+            val others = group.filter { it.pid != main.pid }.sortedBy { it.pid }
+            val open = main.pid in expanded
+            out.add(TreeRow(main, 0, others.isNotEmpty(), open))
+            if (open) others.forEach { out.add(TreeRow(it, 1, false, false)) }
+        }
+
+    if (system.isNotEmpty()) {
+        val header = ProcessInfo(
+            pid = SYSTEM_GROUP_PID,
+            ppid = 0,
+            name = systemLabel,
+            state = 'S',
+            cpuPercent = system.sumOf { it.cpuPercent.toDouble() }.toFloat(),
+            cpuTicks = 0L,
+            rssKb = system.sumOf { it.rssKb },
+            threads = system.sumOf { it.threads },
+            startTicks = 0L,
+            uid = -1,
+            oomAdj = 0,
+            arch = "-",
+            pkg = null,
+            label = null,
+            customLabel = null,
+        )
+        val open = SYSTEM_GROUP_PID in expanded
+        out.add(TreeRow(header, 0, true, open))
+        if (open) system.forEach { out.add(TreeRow(it, 1, false, false)) }
+    }
+    return out
+}
+
+/** Id baris yang punya anak di Pohon Aplikasi, untuk "Buka semua". */
+fun appTreeParentIds(list: List<ProcessInfo>): Set<Int> {
+    val ids = HashSet<Int>()
+    list.filter { it.pkg != null && it.label != null }
+        .groupBy { it.pkg!! }
+        .values
+        .forEach { g -> if (g.size > 1) ids.add(mainOf(g).pid) }
+    if (list.any { it.pkg == null || it.label == null }) ids.add(SYSTEM_GROUP_PID)
+    return ids
+}
+
+/**
+ * Yang dimatikan oleh "Kill Process Tree" di Pohon Aplikasi: bila [root] adalah proses utama
+ * aplikasi, semua proses aplikasi itu (anak dulu); jika bukan, hanya proses itu sendiri.
+ */
+fun appSubtreePostOrder(root: ProcessInfo, all: List<ProcessInfo>): List<ProcessInfo> {
+    val pkg = root.pkg ?: return listOf(root)
+    val group = all.filter { it.pkg == pkg && it.label != null }
+    if (group.isEmpty()) return listOf(root)
+    val main = mainOf(group)
+    if (main.pid != root.pid) return listOf(root)
+    return group.filter { it.pid != main.pid }.sortedBy { it.pid } + main
+}

@@ -42,8 +42,8 @@ fun BackgroundScreen(ui: UiState, vm: MonitorViewModel, actions: ProcessActionSt
         val columns = remember(ctx) {
             listOf(
                 TableColumn(ctx.getString(R.string.col_priority), 150.dp) { ctx.getString(oomGroup(it.oomAdj).titleRes) },
-                TableColumn(ctx.getString(R.string.col_cpu), 80.dp, alignEnd = true) { "%.1f %%".format(it.cpuPercent) },
-                TableColumn(ctx.getString(R.string.col_ram), 90.dp, alignEnd = true) { formatBytes(it.rssKb * 1024) },
+                TableColumn(ctx.getString(R.string.col_cpu), 80.dp, alignEnd = true, pill = { cpuPill(it.cpuPercent) }) { "%.1f %%".format(it.cpuPercent) },
+                TableColumn(ctx.getString(R.string.col_ram), 90.dp, alignEnd = true, pill = { ramPill(it.rssKb) }) { formatBytes(it.rssKb * 1024) },
                 TableColumn(ctx.getString(R.string.col_pid), 80.dp, alignEnd = true) { it.pid.toString() },
                 TableColumn(ctx.getString(R.string.col_oom_adj), 80.dp, alignEnd = true) { it.oomAdj.toString() },
             )
@@ -60,7 +60,7 @@ fun BackgroundScreen(ui: UiState, vm: MonitorViewModel, actions: ProcessActionSt
         val rows = remember(all, showVisible, showService, showCached, appsOnly, sortIndex, sortDesc) {
             val cmp = bgComparator(sortIndex).let { if (sortDesc) it.reversed() else it }
             all.asSequence()
-                .filter { !appsOnly || it.killable }
+                .filter { !appsOnly || it.isApp }
                 .filter {
                     when (oomGroup(it.oomAdj)) {
                         OomGroup.VISIBLE -> showVisible
@@ -128,7 +128,8 @@ fun BackgroundScreen(ui: UiState, vm: MonitorViewModel, actions: ProcessActionSt
                     }
                 },
                 onToggle = {},
-                onOpenMenu = { actions.menu = it },
+                onOpenMenu = { actions.openMenu(it, withMode = true) },
+                modes = ui.modes,
                 modifier = Modifier.weight(1f),
             )
         }

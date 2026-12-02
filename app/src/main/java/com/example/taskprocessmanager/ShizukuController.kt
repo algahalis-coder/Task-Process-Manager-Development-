@@ -134,6 +134,13 @@ class ShizukuController(context: Context) {
         null
     }
 
+    /** "berhasil/total" lalu nama langkah yang gagal; null jika layanan tidak tersedia. */
+    fun applyMode(pkg: String, mode: Int): String? = try {
+        service?.applyMode(pkg, mode)
+    } catch (e: Exception) {
+        null
+    }
+
     fun readFile(path: String): String? = try {
         service?.readFile(path)
     } catch (e: Exception) {

@@ -24,3 +24,12 @@ Buka folder ini lewat **Open**, tunggu Gradle sync, lalu **Run**.
 1. Pasang aplikasi Shizuku dan mulai lewat Wireless debugging (Android 11+) atau ADB.
 2. Buka Task Process Manager, lalu beri izin Shizuku saat diminta.
 3. Untuk menyimpan log, aktifkan "Akses semua file" di Settings.
+
+## Fitur utama
+
+- Pohon proses dengan dua tampilan (Settings): **Pohon Aplikasi** (bawaan) dan **Pohon Asli**.
+- Label CPU dan RAM berwarna sesuai besar pemakaian.
+- Seluruh tabel bergeser ke kiri-kanan bersama, termasuk kolom Nama.
+- Menu klik dua kali: Kill Process, Kill Process Tree, Properti Proses. Di tab Background Process ada juga **Mode**
+  (Efficiency, Sleeping, Beku, Bebas, Normal).
+- Aplikasi ini tidak bisa mematikan dirinya sendiri.

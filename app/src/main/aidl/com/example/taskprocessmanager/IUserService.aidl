@@ -27,4 +27,8 @@ interface IUserService {
 
     // Jumlah frame yang sudah digambar tiap paket: "paket \t frames". Paket dipisah koma.
     String gfxFrames(String pkgs) = 7;
+
+    // Terapkan mode ke satu aplikasi. mode: 0 Normal, 1 Efficiency, 2 Sleeping, 3 Beku, 4 Bebas.
+    // Hasil: baris pertama "berhasil/total", baris berikutnya nama perintah yang gagal.
+    String applyMode(String pkg, int mode) = 8;
 }

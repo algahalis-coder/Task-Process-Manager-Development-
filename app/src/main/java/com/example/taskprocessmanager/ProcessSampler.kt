@@ -46,9 +46,17 @@ data class ProcessInfo(
     val label: String?,
     /** Nama label buatan pengguna, jika ada. */
     val customLabel: String?,
+    /** True jika proses ini milik aplikasi ini sendiri (termasuk proses :service Shizuku). */
+    val isSelf: Boolean = false,
 ) {
-    /** Hanya aplikasi yang dikenali yang boleh dimatikan. */
-    val killable: Boolean get() = label != null
+    /** Baris kelompok buatan (mis. "Sistem") di Pohon Aplikasi, bukan proses sungguhan. */
+    val isGroup: Boolean get() = pid < 0
+
+    /** Aplikasi yang dikenali (bukan proses sistem). */
+    val isApp: Boolean get() = label != null && !isGroup
+
+    /** Hanya aplikasi yang dikenali, selain aplikasi ini sendiri, yang boleh dimatikan atau diberi mode. */
+    val killable: Boolean get() = isApp && !isSelf
 
     /** Kunci penyimpanan nama label buatan: paket untuk aplikasi, nama proses untuk lainnya. */
     val labelKey: String get() = pkg ?: name
@@ -107,7 +115,12 @@ class ProcessSampler {
         prevTime = 0L
     }
 
-    fun parse(raw: String, resolver: AppResolver, customLabels: Map<String, String>): List<ProcessInfo> {
+    fun parse(
+        raw: String,
+        resolver: AppResolver,
+        customLabels: Map<String, String>,
+        selfPkg: String,
+    ): List<ProcessInfo> {
         val now = SystemClock.elapsedRealtime()
         val dtSec = (now - prevTime) / 1000f
         val hasPrev = prevTime > 0L && dtSec > 0f
@@ -150,6 +163,7 @@ class ProcessSampler {
                     pkg = app?.first,
                     label = app?.second,
                     customLabel = customLabels[key],
+                    isSelf = app?.first == selfPkg,
                 ),
             )
         }

@@ -9,9 +9,11 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -20,6 +22,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -37,6 +40,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
@@ -45,11 +49,12 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
-/** Satu kolom di sebelah kanan kolom Nama. */
+/** Satu kolom di sebelah kanan kolom Nama. [pill] memberi warna latar pada angkanya (opsional). */
 data class TableColumn(
     val title: String,
     val width: Dp,
     val alignEnd: Boolean = false,
+    val pill: ((ProcessInfo) -> Pill?)? = null,
     val text: (ProcessInfo) -> String,
 )
 
@@ -60,20 +65,23 @@ data class TableRow(
     val expanded: Boolean = false,
 )
 
-private val NAME_WIDTH = 220.dp
+private val MIN_NAME_WIDTH = 220.dp
 private val ROW_HEIGHT = 56.dp
 private val INDENT = 14.dp
 private const val MAX_INDENT_LEVELS = 6
+private val CHAR_WIDTH = 8.5.dp
 
 private val RED_KILLING = Color(0xFFFFCDD2)
 private val RED_DONE = Color(0xFFEF5350)
 private val RED_TEXT = Color(0xFF3B0000)
 
 /**
- * Tabel proses yang bisa digeser ke kiri dan kanan. Kolom Nama tetap diam di kiri,
- * judul kolom ikut bergeser, dan bilah geser terlihat di bagian bawah.
+ * Tabel proses. Seluruh tabel (judul, Nama, dan semua kolom) bergeser ke kiri dan kanan bersama
+ * lewat satu bilah geser di bawah; gulir atas-bawah bebas. Kolom Nama selebar nama terpanjang,
+ * jadi nama tidak dipotong.
  *
  * [sortIndex]: -1 = kolom Nama, 0.. = indeks kolom, null = tanpa urutan.
+ * [modes]: mode per paket, untuk lencana kecil di bawah nama.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -89,153 +97,182 @@ fun ProcessTable(
     onToggle: (Int) -> Unit,
     onOpenMenu: (ProcessInfo) -> Unit,
     modifier: Modifier = Modifier,
+    modes: Map<String, Int> = emptyMap(),
 ) {
     val hScroll = rememberScrollState()
+    val ctx = LocalContext.current
 
-    Column(modifier.fillMaxSize()) {
-        // ----- judul
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .background(MaterialTheme.colorScheme.surfaceVariant),
-        ) {
-            HeaderCell(
-                title = stringResource(R.string.col_name),
-                width = NAME_WIDTH,
-                alignEnd = false,
-                sortMark = sortMark(sortIndex, -1, sortDesc),
-                onClick = onSort?.let { f -> { f(-1) } },
-            )
-            Row(Modifier.weight(1f).horizontalScroll(hScroll)) {
-                columns.forEachIndexed { i, c ->
-                    HeaderCell(
-                        title = c.title,
-                        width = c.width,
-                        alignEnd = c.alignEnd,
-                        sortMark = sortMark(sortIndex, i, sortDesc),
-                        onClick = onSort?.let { f -> { f(i) } },
-                    )
-                }
-            }
+    // Lebar kolom Nama dari teks terpanjang (perkiraan per huruf) ditambah lekukan dan ikon.
+    val nameWidth = remember(rows, modes) {
+        var longest = 0f
+        var maxDepth = 0
+        for (r in rows) {
+            val sub = r.p.subText?.length ?: 0
+            val mode = r.p.pkg?.let { modes[it] }?.takeIf { it != Modes.NORMAL }?.let { 12 } ?: 0
+            val chars = maxOf(r.p.displayName.length.toFloat(), (sub + mode) * 0.85f)
+            if (chars > longest) longest = chars
+            if (r.depth > maxDepth) maxDepth = r.depth
         }
-        HorizontalDivider()
+        val indent = INDENT * maxDepth.coerceAtMost(MAX_INDENT_LEVELS)
+        (CHAR_WIDTH * longest + 80.dp + indent).coerceIn(MIN_NAME_WIDTH, 900.dp)
+    }
+    val contentWidth = nameWidth + columns.fold(0.dp) { acc, c -> acc + c.width }
 
-        // ----- isi
-        LazyColumn(Modifier.weight(1f)) {
-            items(rows, key = { it.p.pid }) { r ->
-                val mark = kills[r.p.pid]
-                val bg = when (mark?.status) {
-                    KillStatus.KILLING -> RED_KILLING
-                    KillStatus.DONE, KillStatus.FAILED -> RED_DONE
-                    null -> Color.Transparent
-                }
-                val onRed = mark != null
-                val strike = mark?.status == KillStatus.KILLING || mark?.status == KillStatus.DONE
-                val textColor = if (onRed) RED_TEXT else MaterialTheme.colorScheme.onSurface
-                val subColor = if (onRed) RED_TEXT else MaterialTheme.colorScheme.onSurfaceVariant
+    BoxWithConstraints(modifier.fillMaxSize()) {
+        val tableWidth = if (contentWidth > maxWidth) contentWidth else maxWidth
 
-                Column {
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .height(ROW_HEIGHT)
-                            .background(bg),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        // kolom Nama (tetap)
-                        Row(
-                            Modifier
-                                .width(NAME_WIDTH)
-                                .fillMaxSize()
-                                .combinedClickable(
-                                    onClick = { if (tree && r.hasChildren) onToggle(r.p.pid) },
-                                    onDoubleClick = { onOpenMenu(r.p) },
-                                    onLongClick = { onOpenMenu(r.p) },
-                                )
-                                .padding(start = 4.dp, end = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            if (tree) {
-                                Spacer(Modifier.width(INDENT * r.depth.coerceAtMost(MAX_INDENT_LEVELS)))
-                                Box(
+        Column(Modifier.fillMaxSize()) {
+            Box(
+                Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .horizontalScroll(hScroll),
+            ) {
+                Column(Modifier.width(tableWidth).fillMaxHeight()) {
+                    // ----- judul
+                    Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant)) {
+                        HeaderCell(
+                            title = stringResource(R.string.col_name),
+                            width = nameWidth,
+                            alignEnd = false,
+                            sortMark = sortMark(sortIndex, -1, sortDesc),
+                            onClick = onSort?.let { f -> { f(-1) } },
+                        )
+                        columns.forEachIndexed { i, c ->
+                            HeaderCell(
+                                title = c.title,
+                                width = c.width,
+                                alignEnd = c.alignEnd,
+                                sortMark = sortMark(sortIndex, i, sortDesc),
+                                onClick = onSort?.let { f -> { f(i) } },
+                            )
+                        }
+                    }
+                    HorizontalDivider()
+
+                    // ----- isi
+                    LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+                        items(rows, key = { it.p.pid }) { r ->
+                            val mark = kills[r.p.pid]
+                            val bg = when (mark?.status) {
+                                KillStatus.KILLING -> RED_KILLING
+                                KillStatus.DONE, KillStatus.FAILED -> RED_DONE
+                                null -> Color.Transparent
+                            }
+                            val onRed = mark != null
+                            val strike = mark?.status == KillStatus.KILLING || mark?.status == KillStatus.DONE
+                            val textColor = if (onRed) RED_TEXT else MaterialTheme.colorScheme.onSurface
+                            val subColor = if (onRed) RED_TEXT else MaterialTheme.colorScheme.onSurfaceVariant
+                            val group = r.p.isGroup
+
+                            Column {
+                                Row(
                                     Modifier
-                                        .width(24.dp)
-                                        .fillMaxSize()
-                                        .clickable(enabled = r.hasChildren) { onToggle(r.p.pid) },
-                                    contentAlignment = Alignment.Center,
+                                        .fillMaxWidth()
+                                        .height(ROW_HEIGHT)
+                                        .background(bg),
+                                    verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    if (r.hasChildren) {
-                                        Text(if (r.expanded) "▾" else "▸", color = textColor)
+                                    // kolom Nama
+                                    Row(
+                                        Modifier
+                                            .width(nameWidth)
+                                            .fillMaxHeight()
+                                            .combinedClickable(
+                                                onClick = { if (tree && r.hasChildren) onToggle(r.p.pid) },
+                                                onDoubleClick = { if (!group) onOpenMenu(r.p) },
+                                                onLongClick = { if (!group) onOpenMenu(r.p) },
+                                            )
+                                            .padding(start = 4.dp, end = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        if (tree) {
+                                            Spacer(Modifier.width(INDENT * r.depth.coerceAtMost(MAX_INDENT_LEVELS)))
+                                            Box(
+                                                Modifier
+                                                    .width(24.dp)
+                                                    .fillMaxHeight()
+                                                    .clickable(enabled = r.hasChildren) { onToggle(r.p.pid) },
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                if (r.hasChildren) {
+                                                    Text(if (r.expanded) "▾" else "▸", color = textColor)
+                                                }
+                                            }
+                                        } else {
+                                            Spacer(Modifier.width(4.dp))
+                                        }
+                                        AppIcon(r.p.pkg, resolver, 28.dp)
+                                        Spacer(Modifier.width(6.dp))
+                                        Column {
+                                            Text(
+                                                r.p.displayName,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = FontWeight.Medium,
+                                                color = textColor,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                textDecoration = if (strike) TextDecoration.LineThrough else null,
+                                            )
+                                            val modeText = r.p.pkg
+                                                ?.let { modes[it] }
+                                                ?.takeIf { it != Modes.NORMAL }
+                                                ?.let { "[" + ctx.getString(Modes.shortRes(it)) + "]" }
+                                            val base = when (mark?.status) {
+                                                KillStatus.KILLING -> stringResource(R.string.kill_killing)
+                                                KillStatus.DONE -> stringResource(R.string.kill_done)
+                                                KillStatus.FAILED -> stringResource(R.string.kill_failed)
+                                                null -> r.p.subText
+                                            }
+                                            val sub = listOfNotNull(base, modeText).joinToString(" · ")
+                                            if (sub.isNotEmpty()) {
+                                                Text(
+                                                    sub,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = subColor,
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    // kolom lain
+                                    columns.forEach { c ->
+                                        Box(
+                                            Modifier
+                                                .width(c.width)
+                                                .fillMaxHeight()
+                                                .padding(horizontal = 8.dp),
+                                            contentAlignment = if (c.alignEnd) Alignment.CenterEnd else Alignment.CenterStart,
+                                        ) {
+                                            val pill = if (onRed) null else c.pill?.invoke(r.p)
+                                            Text(
+                                                c.text(r.p),
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = pill?.fg ?: textColor,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = if (pill != null) {
+                                                    Modifier
+                                                        .background(pill.bg, RoundedCornerShape(6.dp))
+                                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                                } else {
+                                                    Modifier
+                                                },
+                                            )
+                                        }
                                     }
                                 }
-                            } else {
-                                Spacer(Modifier.width(4.dp))
-                            }
-                            AppIcon(r.p.pkg, resolver, 28.dp)
-                            Spacer(Modifier.width(6.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    r.p.displayName,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.Medium,
-                                    color = textColor,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    textDecoration = if (strike) TextDecoration.LineThrough else null,
-                                )
-                                val sub = when (mark?.status) {
-                                    KillStatus.KILLING -> stringResource(R.string.kill_killing)
-                                    KillStatus.DONE -> stringResource(R.string.kill_done)
-                                    KillStatus.FAILED -> stringResource(R.string.kill_failed)
-                                    null -> r.p.subText
-                                }
-                                if (sub != null) {
-                                    Text(
-                                        sub,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = subColor,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                            }
-                        }
-
-                        // kolom lain (bergeser)
-                        Row(
-                            Modifier
-                                .weight(1f)
-                                .fillMaxSize()
-                                .horizontalScroll(hScroll),
-                        ) {
-                            columns.forEach { c ->
-                                Box(
-                                    Modifier
-                                        .width(c.width)
-                                        .fillMaxSize()
-                                        .padding(horizontal = 8.dp),
-                                    contentAlignment = if (c.alignEnd) Alignment.CenterEnd else Alignment.CenterStart,
-                                ) {
-                                    Text(
-                                        c.text(r.p),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = textColor,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                             }
                         }
                     }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 }
             }
-        }
 
-        // ----- bilah geser di bawah
-        Row(Modifier.fillMaxWidth()) {
-            Spacer(Modifier.width(NAME_WIDTH))
-            HScrollbar(hScroll, Modifier.weight(1f))
+            // ----- bilah geser di bawah, selebar seluruh tabel
+            HScrollbar(hScroll, Modifier.fillMaxWidth())
         }
     }
 }

@@ -118,6 +118,71 @@ class ShizukuUserService : IUserService.Stub() {
         }
     }
 
+    /** Jalankan satu perintah shell; true jika kode keluar 0. */
+    private fun exec(cmd: List<String>): Boolean = try {
+        val p = ProcessBuilder(cmd).redirectErrorStream(true).start()
+        p.inputStream.bufferedReader().readText()
+        p.waitFor(8, TimeUnit.SECONDS) && p.exitValue() == 0
+    } catch (e: Exception) {
+        false
+    }
+
+    override fun applyMode(pkg: String, mode: Int): String {
+        if (!PKG_REGEX.matches(pkg)) return "0/0\nnama paket tidak valid"
+
+        fun appops(op: String, value: String) = listOf("cmd", "appops", "set", pkg, op, value)
+        fun bucket(b: String) = listOf("am", "set-standby-bucket", pkg, b)
+
+        val steps = ArrayList<Pair<String, List<String>>>()
+        // Selalu mulai dari keadaan bersih (lepas suspend dan daftar putih baterai).
+        steps.add("unsuspend" to listOf("pm", "unsuspend", "--user", "0", pkg))
+        steps.add("idle-remove" to listOf("cmd", "deviceidle", "whitelist", "-$pkg"))
+
+        when (mode) {
+            1 -> { // Efficiency
+                steps.add("appops-run-in-bg" to appops("RUN_IN_BACKGROUND", "allow"))
+                steps.add("appops-run-any" to appops("RUN_ANY_IN_BACKGROUND", "ignore"))
+                steps.add("bucket" to bucket("restricted"))
+            }
+            2 -> { // Sleeping
+                steps.add("appops-run-in-bg" to appops("RUN_IN_BACKGROUND", "ignore"))
+                steps.add("appops-run-any" to appops("RUN_ANY_IN_BACKGROUND", "ignore"))
+                steps.add("bucket" to bucket("restricted"))
+                steps.add("force-stop" to listOf("am", "force-stop", pkg))
+            }
+            3 -> { // Beku
+                steps.add("appops-run-in-bg" to appops("RUN_IN_BACKGROUND", "ignore"))
+                steps.add("appops-run-any" to appops("RUN_ANY_IN_BACKGROUND", "ignore"))
+                steps.add("bucket" to bucket("restricted"))
+                steps.add("force-stop" to listOf("am", "force-stop", pkg))
+                steps.add("suspend" to listOf("pm", "suspend", "--user", "0", pkg))
+            }
+            4 -> { // Bebas
+                steps.add("appops-run-in-bg" to appops("RUN_IN_BACKGROUND", "allow"))
+                steps.add("appops-run-any" to appops("RUN_ANY_IN_BACKGROUND", "allow"))
+                steps.add("bucket" to bucket("active"))
+                steps.add("idle-add" to listOf("cmd", "deviceidle", "whitelist", "+$pkg"))
+            }
+            else -> { // Normal
+                steps.add("appops-run-in-bg" to appops("RUN_IN_BACKGROUND", "allow"))
+                steps.add("appops-run-any" to appops("RUN_ANY_IN_BACKGROUND", "allow"))
+                steps.add("bucket" to bucket("active"))
+            }
+        }
+
+        val failed = ArrayList<String>()
+        for ((name, cmd) in steps) {
+            if (!exec(cmd)) failed.add(name)
+        }
+        // "unsuspend" dan "idle-remove" wajar gagal bila memang belum ada; tidak dihitung.
+        val counted = steps.filter { it.first != "unsuspend" && it.first != "idle-remove" }
+        val countedFailed = failed.filter { it != "unsuspend" && it != "idle-remove" }
+        val ok = counted.size - countedFailed.size
+        val sb = StringBuilder().append(ok).append('/').append(counted.size)
+        countedFailed.forEach { sb.append('\n').append(it) }
+        return sb.toString()
+    }
+
     override fun readFile(path: String): String {
         if (!path.startsWith("/proc/") || path.contains("..")) return ""
         return try {

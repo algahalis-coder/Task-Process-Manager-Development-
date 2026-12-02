@@ -51,6 +51,16 @@ class ProcessActionState {
     var confirmKill by mutableStateOf<ProcessInfo?>(null)
     var confirmTree by mutableStateOf<ProcessInfo?>(null)
     var props by mutableStateOf<ProcessInfo?>(null)
+
+    /** Menu Mode hanya muncul jika menu dibuka dari halaman Background Process. */
+    var modeAllowed by mutableStateOf(false)
+    var modePicker by mutableStateOf<ProcessInfo?>(null)
+    var confirmMode by mutableStateOf<Pair<ProcessInfo, Int>?>(null)
+
+    fun openMenu(p: ProcessInfo, withMode: Boolean) {
+        modeAllowed = withMode
+        menu = p
+    }
 }
 
 @Composable
@@ -62,6 +72,27 @@ fun ProcessDialogs(state: ProcessActionState, ui: UiState, vm: MonitorViewModel)
             onKillTree = { state.menu = null; state.confirmTree = p },
             onProps = { state.menu = null; state.props = p },
             onCancel = { state.menu = null },
+            showMode = state.modeAllowed,
+            onMode = { state.menu = null; state.modePicker = p },
+        )
+    }
+
+    state.modePicker?.let { p ->
+        val current = p.pkg?.let { ui.modes[it] } ?: Modes.NORMAL
+        ModePickerDialog(
+            p = p,
+            current = current,
+            onPick = { mode -> state.modePicker = null; state.confirmMode = p to mode },
+            onCancel = { state.modePicker = null },
+        )
+    }
+
+    state.confirmMode?.let { (p, mode) ->
+        ConfirmDialog(
+            title = stringResource(R.string.mode_confirm_title, stringResource(Modes.nameRes(mode))),
+            message = stringResource(Modes.confirmRes(mode), p.displayName),
+            onConfirm = { state.confirmMode = null; vm.setMode(p, mode) },
+            onCancel = { state.confirmMode = null },
         )
     }
 
@@ -102,6 +133,8 @@ private fun ActionMenuDialog(
     onKillTree: () -> Unit,
     onProps: () -> Unit,
     onCancel: () -> Unit,
+    showMode: Boolean,
+    onMode: () -> Unit,
 ) {
     AlertDialog(
         onDismissRequest = onCancel,
@@ -115,9 +148,12 @@ private fun ActionMenuDialog(
             Column {
                 MenuItem(stringResource(R.string.menu_kill), p.killable, onKill)
                 MenuItem(stringResource(R.string.menu_kill_tree), p.killable, onKillTree)
+                if (showMode) {
+                    MenuItem(stringResource(R.string.menu_mode), p.killable, onMode)
+                }
                 if (!p.killable) {
                     Text(
-                        stringResource(R.string.system_process_note),
+                        stringResource(if (p.isSelf) R.string.self_app_note else R.string.system_process_note),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
@@ -128,6 +164,56 @@ private fun ActionMenuDialog(
             }
         },
         confirmButton = {},
+    )
+}
+
+@Composable
+private fun ModePickerDialog(
+    p: ProcessInfo,
+    current: Int,
+    onPick: (Int) -> Unit,
+    onCancel: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onCancel,
+        title = {
+            Column {
+                Text(stringResource(R.string.mode_title))
+                Text(p.displayName, style = MaterialTheme.typography.bodySmall)
+            }
+        },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Modes.all.forEach { mode ->
+                    val selected = mode == current
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable(enabled = !selected) { onPick(mode) }
+                            .padding(horizontal = 4.dp, vertical = 10.dp),
+                    ) {
+                        Text(
+                            stringResource(Modes.nameRes(mode)) +
+                                if (selected) "  ✓ " + stringResource(R.string.mode_current) else "",
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                            color = if (selected) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
+                        )
+                        Text(
+                            stringResource(Modes.descRes(mode)),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onCancel) { Text(stringResource(R.string.menu_cancel)) } },
     )
 }
 
@@ -262,6 +348,12 @@ private fun PropertiesSheet(
                 stringResource(R.string.prop_priority),
                 "${cur.oomAdj} · ${stringResource(oomGroup(cur.oomAdj).titleRes)}",
             )
+            if (cur.isApp) {
+                PropRow(
+                    stringResource(R.string.prop_mode),
+                    stringResource(Modes.shortRes(cur.pkg?.let { ui.modes[it] } ?: Modes.NORMAL)),
+                )
+            }
 
             Section(stringResource(R.string.section_resources))
             PropRow(stringResource(R.string.prop_cpu), "%.1f %%".format(cur.cpuPercent))
@@ -280,7 +372,7 @@ private fun PropertiesSheet(
             Spacer(Modifier.height(8.dp))
             if (!cur.killable) {
                 Text(
-                    stringResource(R.string.system_process_note),
+                    stringResource(if (cur.isSelf) R.string.self_app_note else R.string.system_process_note),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(bottom = 8.dp),

@@ -10,6 +10,8 @@ data class AppSettings(
     val logEnabled: Boolean = true,
     /** "" = ikuti bahasa sistem, "en" = English, "id" = Indonesia. */
     val language: String = "",
+    /** 0 = Pohon Aplikasi (bawaan), 1 = Pohon Asli (PPID sungguhan). */
+    val treeMode: Int = 0,
 )
 
 class SettingsStore(context: Context) {
@@ -21,6 +23,7 @@ class SettingsStore(context: Context) {
         themeMode = prefs.getInt("theme", 0),
         logEnabled = prefs.getBoolean("log", true),
         language = prefs.getString("language", "") ?: "",
+        treeMode = prefs.getInt("tree_mode", 0),
     )
 
     fun save(s: AppSettings) {
@@ -29,6 +32,7 @@ class SettingsStore(context: Context) {
             .putInt("theme", s.themeMode)
             .putBoolean("log", s.logEnabled)
             .putString("language", s.language)
+            .putInt("tree_mode", s.treeMode)
             .apply()
     }
 }

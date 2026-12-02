@@ -26,14 +26,17 @@ fun ProcessScreen(ui: UiState, vm: MonitorViewModel, actions: ProcessActionState
         val ctx = LocalContext.current
         val columns = remember(ctx) {
             listOf(
-                TableColumn(ctx.getString(R.string.col_cpu), 80.dp, alignEnd = true) { "%.1f %%".format(it.cpuPercent) },
-                TableColumn(ctx.getString(R.string.col_ram), 90.dp, alignEnd = true) { formatBytes(it.rssKb * 1024) },
+                TableColumn(ctx.getString(R.string.col_cpu), 80.dp, alignEnd = true, pill = { cpuPill(it.cpuPercent) }) { "%.1f %%".format(it.cpuPercent) },
+                TableColumn(ctx.getString(R.string.col_ram), 90.dp, alignEnd = true, pill = { ramPill(it.rssKb) }) { formatBytes(it.rssKb * 1024) },
                 TableColumn(ctx.getString(R.string.col_pid), 80.dp, alignEnd = true) { it.pid.toString() },
             )
         }
         val all = remember(ui.processes, ui.kills) { withKillGhosts(ui.processes, ui.kills) }
-        val rows = remember(all, ui.expanded) {
-            buildTreeRows(all, ui.expanded).map { TableRow(it.p, it.depth, it.hasChildren, it.expanded) }
+        val systemLabel = stringResource(R.string.group_system)
+        val appTree = ui.settings.treeMode == 0
+        val rows = remember(all, ui.expanded, appTree, systemLabel) {
+            val tree = if (appTree) buildAppTreeRows(all, ui.expanded, systemLabel) else buildTreeRows(all, ui.expanded)
+            tree.map { TableRow(it.p, it.depth, it.hasChildren, it.expanded) }
         }
         var showGpu by remember { mutableStateOf(false) }
 
@@ -67,7 +70,8 @@ fun ProcessScreen(ui: UiState, vm: MonitorViewModel, actions: ProcessActionState
                 sortDesc = false,
                 onSort = null,
                 onToggle = vm::toggleExpand,
-                onOpenMenu = { actions.menu = it },
+                onOpenMenu = { actions.openMenu(it, withMode = false) },
+                modes = ui.modes,
                 modifier = Modifier.weight(1f),
             )
         }

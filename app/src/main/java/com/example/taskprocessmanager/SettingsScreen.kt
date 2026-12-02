@@ -72,6 +72,27 @@ fun SettingsScreen(ui: UiState, vm: MonitorViewModel) {
             }
         }
 
+        Header(stringResource(R.string.set_tree_view))
+        Row(
+            Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            listOf(
+                0 to stringResource(R.string.tree_app),
+                1 to stringResource(R.string.tree_real),
+            ).forEach { (mode, label) ->
+                FilterChip(
+                    selected = s.treeMode == mode,
+                    onClick = { vm.setTreeMode(mode) },
+                    label = { Text(label) },
+                )
+            }
+        }
+        Text(
+            stringResource(if (s.treeMode == 0) R.string.tree_app_note else R.string.tree_real_note),
+            style = MaterialTheme.typography.bodySmall,
+        )
+
         Header(stringResource(R.string.set_update_speed))
         Row(
             Modifier.horizontalScroll(rememberScrollState()),

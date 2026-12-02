@@ -42,8 +42,8 @@ fun DetailScreen(ui: UiState, vm: MonitorViewModel, actions: ProcessActionState)
                 TableColumn(ctx.getString(R.string.col_pid), 70.dp, alignEnd = true) { it.pid.toString() },
                 TableColumn(ctx.getString(R.string.col_status), 120.dp) { stateText(ctx, it.state) },
                 TableColumn(ctx.getString(R.string.col_arch), 110.dp) { it.arch },
-                TableColumn(ctx.getString(R.string.col_cpu), 80.dp, alignEnd = true) { "%.1f %%".format(it.cpuPercent) },
-                TableColumn(ctx.getString(R.string.col_ram), 90.dp, alignEnd = true) { formatBytes(it.rssKb * 1024) },
+                TableColumn(ctx.getString(R.string.col_cpu), 80.dp, alignEnd = true, pill = { cpuPill(it.cpuPercent) }) { "%.1f %%".format(it.cpuPercent) },
+                TableColumn(ctx.getString(R.string.col_ram), 90.dp, alignEnd = true, pill = { ramPill(it.rssKb) }) { formatBytes(it.rssKb * 1024) },
                 TableColumn(ctx.getString(R.string.col_threads), 80.dp, alignEnd = true) { it.threads.toString() },
                 TableColumn(ctx.getString(R.string.col_owner), 100.dp) { uidToName(it.uid) },
                 TableColumn(ctx.getString(R.string.col_ppid), 80.dp, alignEnd = true) { it.ppid.toString() },
@@ -86,7 +86,8 @@ fun DetailScreen(ui: UiState, vm: MonitorViewModel, actions: ProcessActionState)
                     }
                 },
                 onToggle = {},
-                onOpenMenu = { actions.menu = it },
+                onOpenMenu = { actions.openMenu(it, withMode = false) },
+                modes = ui.modes,
                 modifier = Modifier.weight(1f),
             )
         }

@@ -2,6 +2,7 @@ package com.example.taskprocessmanager
 
 import android.app.Application
 import android.net.TrafficStats
+import android.widget.Toast
 import android.os.SystemClock
 import androidx.annotation.StringRes
 import androidx.lifecycle.AndroidViewModel
@@ -15,6 +16,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 object Screens {
     const val PROCESS = 0
@@ -79,6 +81,8 @@ data class UiState(
     val logs: List<LogEntry> = emptyList(),
     val logPermission: Boolean = false,
     val customLabels: Map<String, String> = emptyMap(),
+    /** Mode per paket (hanya yang bukan Normal). */
+    val modes: Map<String, Int> = emptyMap(),
     val settings: AppSettings = AppSettings(),
 )
 
@@ -90,6 +94,8 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
     private val logger = LogManager()
     private val settingsStore = SettingsStore(app)
     private val labelStore = LabelStore(app)
+    private val modeStore = ModeStore(app)
+    private val selfPkg: String = app.packageName
     val resolver = AppResolver(app)
 
     private val _state = MutableStateFlow(
@@ -97,6 +103,7 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
             settings = settingsStore.load(),
             logPermission = logger.hasPermission(),
             customLabels = labelStore.load(),
+            modes = modeStore.load(),
         ),
     )
     val state: StateFlow<UiState> = _state.asStateFlow()
@@ -206,12 +213,12 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun sampleProcessesOnce() {
         val raw = shizuku.sampleProcesses() ?: return
-        val list = sampler.parse(raw, resolver, _state.value.customLabels)
+        val list = sampler.parse(raw, resolver, _state.value.customLabels, selfPkg)
         _state.update { st ->
             var expanded = st.expanded
             var init = st.expandedInit
             if (!init && list.isNotEmpty()) {
-                expanded = defaultExpanded(list)
+                expanded = if (st.settings.treeMode == TREE_REAL) defaultExpanded(list) else emptySet()
                 init = true
             }
             st.copy(
@@ -398,7 +405,15 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
         it.copy(expanded = if (pid in it.expanded) it.expanded - pid else it.expanded + pid)
     }
 
-    fun expandAll() = _state.update { it.copy(expanded = pidsWithChildren(it.processes)) }
+    fun expandAll() = _state.update {
+        it.copy(
+            expanded = if (it.settings.treeMode == TREE_REAL) {
+                pidsWithChildren(it.processes)
+            } else {
+                appTreeParentIds(it.processes)
+            },
+        )
+    }
 
     fun collapseAll() = _state.update { it.copy(expanded = emptySet()) }
 
@@ -406,11 +421,19 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
 
     fun kill(target: ProcessInfo, tree: Boolean) {
         if (!target.killable || !shizuku.isReady) return
-        val victims = if (tree) {
-            subtreePostOrder(target, _state.value.processes)
-        } else {
-            listOf(target)
-        }
+        val st0 = _state.value
+        val victims = (
+            if (tree) {
+                if (st0.settings.treeMode == TREE_REAL) {
+                    subtreePostOrder(target, st0.processes)
+                } else {
+                    appSubtreePostOrder(target, st0.processes)
+                }
+            } else {
+                listOf(target)
+            }
+            ).filter { !it.isSelf } // jaga-jaga: aplikasi ini tidak pernah mematikan dirinya sendiri
+        if (victims.isEmpty()) return
 
         _state.update { st ->
             st.copy(
@@ -499,6 +522,46 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
         3 -> str(R.string.err_not_found)
         -1 -> str(R.string.err_shizuku_unavailable)
         else -> str(R.string.err_errno, rc)
+    }
+
+    // ---------------------------------------------------------------- mode
+
+    /** Terapkan [mode] ke aplikasi milik [target] (per paket, bukan per proses). */
+    fun setMode(target: ProcessInfo, mode: Int) {
+        val pkg = target.pkg ?: return
+        if (!target.killable || !shizuku.isReady) return
+        val who = "${target.displayName} ($pkg)"
+        val modeName = str(Modes.nameRes(mode))
+        viewModelScope.launch(Dispatchers.IO) {
+            val out = shizuku.applyMode(pkg, mode)
+            val head = out?.lineSequence()?.firstOrNull().orEmpty()
+            val okCount = head.substringBefore('/').toIntOrNull() ?: 0
+            val failedSteps = out?.lineSequence()?.drop(1)?.filter { it.isNotBlank() }?.toList().orEmpty()
+
+            if (out == null || okCount == 0) {
+                addLog("MODE", "FAIL", str(R.string.log_mode_fail, modeName, who))
+                toast(str(R.string.toast_mode_fail, modeName))
+                return@launch
+            }
+
+            val map = _state.value.modes.toMutableMap()
+            if (mode == Modes.NORMAL) map.remove(pkg) else map[pkg] = mode
+            modeStore.save(map)
+            _state.update { it.copy(modes = map) }
+
+            val note = if (failedSteps.isEmpty()) "" else "; " + str(R.string.log_mode_partial, failedSteps.joinToString(", "))
+            addLog("MODE", if (failedSteps.isEmpty()) "OK" else "INFO", str(R.string.log_mode_ok, modeName, who) + note)
+            toast(str(R.string.toast_mode_ok, modeName, target.displayName))
+
+            if (mode == Modes.SLEEPING || mode == Modes.FROZEN) {
+                delay(1200)
+                sampleProcessesOnce()
+            }
+        }
+    }
+
+    private suspend fun toast(text: String) = withContext(Dispatchers.Main) {
+        Toast.makeText(getApplication<Application>(), text, Toast.LENGTH_LONG).show()
     }
 
     // ---------------------------------------------------------------- layanan
@@ -592,6 +655,15 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setLogEnabled(enabled: Boolean) = updateSettings { it.copy(logEnabled = enabled) }
 
+    /** 0 = Pohon Aplikasi, 1 = Pohon Asli. Cabang yang terbuka diatur ulang sesuai tampilan. */
+    fun setTreeMode(mode: Int) {
+        if (_state.value.settings.treeMode == mode) return
+        updateSettings { it.copy(treeMode = mode) }
+        _state.update {
+            it.copy(expanded = if (mode == TREE_REAL) defaultExpanded(it.processes) else emptySet())
+        }
+    }
+
     /** "" = ikuti sistem, "en", atau "id". Activity perlu dibuat ulang setelah ini. */
     fun setLanguage(tag: String) = updateSettings { it.copy(language = tag) }
 
@@ -632,6 +704,7 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private companion object {
+        const val TREE_REAL = 1
         const val HISTORY_SIZE = 60
         const val MAX_LOGS = 2000
         const val MAX_LABEL_LENGTH = 40
