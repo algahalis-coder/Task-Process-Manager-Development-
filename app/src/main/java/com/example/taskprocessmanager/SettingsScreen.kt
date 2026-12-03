@@ -21,6 +21,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -117,6 +118,7 @@ fun SettingsScreen(ui: UiState, vm: MonitorViewModel, auth: AuthController) {
             )
             Text(stringResource(R.string.set_suspended_note), style = MaterialTheme.typography.bodySmall)
             ui.suspended.forEach { pkg ->
+                key(pkg) {
                 Row(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -133,6 +135,7 @@ fun SettingsScreen(ui: UiState, vm: MonitorViewModel, auth: AuthController) {
                         onClick = { vm.restoreMode(pkg) },
                         enabled = ui.shizuku == ShizukuStatus.READY,
                     ) { Text(stringResource(R.string.btn_restore)) }
+                }
                 }
             }
         }
@@ -300,6 +303,7 @@ private fun LockSection(ui: UiState, vm: MonitorViewModel, auth: AuthController)
     LockSwitch(R.string.lock_perm_open, s.lockOpen) { v -> lockChange(s, auth) { vm.setLockConfig { it.copy(lockOpen = v) } } }
     LockSwitch(R.string.lock_perm_mode, s.lockMode) { v -> lockChange(s, auth) { vm.setLockConfig { it.copy(lockMode = v) } } }
     LockSwitch(R.string.lock_perm_tree, s.lockTree) { v -> lockChange(s, auth) { vm.setLockConfig { it.copy(lockTree = v) } } }
+    LockSwitch(R.string.lock_perm_folder, s.lockFolder) { v -> lockChange(s, auth) { vm.setLockConfig { it.copy(lockFolder = v) } } }
     LockSwitch(R.string.lock_perm_system, s.lockSystem) { v -> lockChange(s, auth) { vm.setLockConfig { it.copy(lockSystem = v) } } }
     Text(stringResource(R.string.lock_perm_note), style = MaterialTheme.typography.bodySmall)
 }

@@ -39,7 +39,7 @@ import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.PBEKeySpec
 
 /** Aksi yang bisa dikunci. SETTINGS = mengubah pengaturan kunci itu sendiri (selalu dikunci bila kunci aktif). */
-enum class LockKind { MODE, TREE, SYSTEM, SETTINGS }
+enum class LockKind { MODE, TREE, SYSTEM, FOLDER, SETTINGS }
 
 /** Penyimpanan PIN aplikasi: hanya hash (PBKDF2 + garam), tidak pernah PIN aslinya. */
 class PinStore(context: Context) {
@@ -133,6 +133,7 @@ class AuthController(private val activity: Activity, private val vm: MonitorView
         LockKind.MODE -> s.lockMode
         LockKind.TREE -> s.lockTree
         LockKind.SYSTEM -> s.lockSystem
+        LockKind.FOLDER -> s.lockFolder
         LockKind.SETTINGS -> true
     }
 

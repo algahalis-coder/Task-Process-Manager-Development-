@@ -20,6 +20,7 @@ data class AppSettings(
     val lockMode: Boolean = true,
     val lockTree: Boolean = true,
     val lockSystem: Boolean = true,
+    val lockFolder: Boolean = true,
 )
 
 class SettingsStore(context: Context) {
@@ -38,6 +39,7 @@ class SettingsStore(context: Context) {
         lockMode = prefs.getBoolean("lock_mode", true),
         lockTree = prefs.getBoolean("lock_tree", true),
         lockSystem = prefs.getBoolean("lock_system", true),
+        lockFolder = prefs.getBoolean("lock_folder", true),
     )
 
     fun save(s: AppSettings) {
@@ -53,6 +55,7 @@ class SettingsStore(context: Context) {
             .putBoolean("lock_mode", s.lockMode)
             .putBoolean("lock_tree", s.lockTree)
             .putBoolean("lock_system", s.lockSystem)
+            .putBoolean("lock_folder", s.lockFolder)
             .apply()
     }
 }

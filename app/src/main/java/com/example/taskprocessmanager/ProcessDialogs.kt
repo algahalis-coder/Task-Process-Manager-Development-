@@ -54,6 +54,7 @@ class ProcessActionState {
 
     /** Menu Mode hanya muncul jika menu dibuka dari halaman Background Process. */
     var modeAllowed by mutableStateOf(false)
+    var newTask by mutableStateOf(false)
     var modePicker by mutableStateOf<ProcessInfo?>(null)
     var confirmMode by mutableStateOf<Pair<ProcessInfo, Int>?>(null)
 
@@ -75,6 +76,10 @@ fun ProcessDialogs(state: ProcessActionState, ui: UiState, vm: MonitorViewModel,
             showMode = state.modeAllowed,
             onMode = { state.menu = null; state.modePicker = p },
         )
+    }
+
+    if (state.newTask) {
+        NewTaskDialog(ui, vm, auth) { state.newTask = false }
     }
 
     state.modePicker?.let { p ->

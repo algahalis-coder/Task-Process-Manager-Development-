@@ -50,6 +50,7 @@ fun ProcessScreen(ui: UiState, vm: MonitorViewModel, actions: ProcessActionState
             ) {
                 OutlinedButton(onClick = { vm.expandAll() }) { Text(stringResource(R.string.expand_all)) }
                 OutlinedButton(onClick = { vm.collapseAll() }) { Text(stringResource(R.string.collapse_all)) }
+                OutlinedButton(onClick = { actions.newTask = true }) { Text(stringResource(R.string.new_task)) }
             }
             Text(
                 if (ui.processes.isEmpty()) {

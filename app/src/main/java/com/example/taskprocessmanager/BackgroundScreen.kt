@@ -15,6 +15,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -160,6 +161,7 @@ private fun ModeAppsSection(ui: UiState, vm: MonitorViewModel) {
                 .verticalScroll(rememberScrollState()),
         ) {
             ui.modes.entries.sortedBy { vm.resolver.label(it.key).lowercase() }.forEach { (pkg, mode) ->
+                key(pkg) {
                 Row(
                     Modifier.fillMaxWidth().padding(vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -180,6 +182,7 @@ private fun ModeAppsSection(ui: UiState, vm: MonitorViewModel) {
                     OutlinedButton(onClick = { vm.restoreMode(pkg) }) {
                         Text(stringResource(R.string.btn_restore_normal), maxLines = 1)
                     }
+                }
                 }
             }
         }

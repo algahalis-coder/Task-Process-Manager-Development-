@@ -268,6 +268,26 @@
     <string name="lock_setup_new">New PIN</string>
     <string name="lock_setup_again">Repeat PIN</string>
     <string name="lock_setup_mismatch">The PINs do not match.</string>
+    <string name="new_task">New Task</string>
+    <string name="nt_close">Close</string>
+    <string name="nt_tab_apps">Apps</string>
+    <string name="nt_tab_folders">Folders</string>
+    <string name="nt_search">Search apps</string>
+    <string name="nt_launch_failed">%1$s could not be opened (it may be in Frozen Mode).</string>
+    <string name="nt_folder_note">Documents opens in your phone\'s file manager. /./Documents opens inside this app (read only, no delete or move).</string>
+    <string name="nt_folder_a_hint">Opens in the phone\'s file manager</string>
+    <string name="nt_folder_b_hint">Opens inside this app (read only)</string>
+    <string name="nt_custom_path">Other path</string>
+    <string name="nt_open_fm">Open in file manager</string>
+    <string name="nt_open_here">Open here</string>
+    <string name="nt_fm_failed">No file manager could open that folder. Opening it inside this app instead.</string>
+    <string name="nt_up">Up</string>
+    <string name="nt_back_to_list">Folder list</string>
+    <string name="nt_need_access">Browsing folders inside the app needs All files access. Turn it on, then come back.</string>
+    <string name="nt_unreadable">This folder cannot be read.</string>
+    <string name="nt_empty">This folder is empty.</string>
+    <string name="nt_file_failed">No app could open %1$s.</string>
+    <string name="lock_perm_folder">Open folders</string>
     <string name="toast_mode_ok">%1$s: %2$s</string>
     <string name="toast_mode_fail">%1$s could not be applied</string>
 </resources>
