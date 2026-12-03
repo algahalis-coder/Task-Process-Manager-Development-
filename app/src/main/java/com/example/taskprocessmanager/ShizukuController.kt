@@ -48,7 +48,7 @@ class ShizukuController(context: Context) {
         synchronized(diagLines) {
             val t = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date())
             diagLines.addLast("$t $msg")
-            while (diagLines.size > 40) diagLines.removeFirst()
+            while (diagLines.size > 90) diagLines.removeFirst()
             _diag.value = diagLines.joinToString("\n")
         }
     }
@@ -61,8 +61,76 @@ class ShizukuController(context: Context) {
             } catch (e: Exception) {
                 note("unbind gagal: ${e.javaClass.simpleName}: ${e.message}")
             }
-            _status.value = ShizukuStatus.FAILED
+            startFallback()
         }
+    }
+
+    /** Menjalankan skrip sh lewat Shizuku (hak shell), tanpa proses layanan. */
+    private fun runShell(script: String, timeoutMs: Long): String {
+        val m = Shizuku::class.java.getDeclaredMethod(
+            "newProcess",
+            Array<String>::class.java,
+            Array<String>::class.java,
+            String::class.java,
+        )
+        m.isAccessible = true
+        val p = m.invoke(null, arrayOf("sh", "-c", script), null, null) as Process
+        val watchdog = Thread {
+            try {
+                Thread.sleep(timeoutMs)
+                p.destroy()
+            } catch (e: InterruptedException) {
+                // selesai lebih awal
+            }
+        }
+        watchdog.isDaemon = true
+        watchdog.start()
+        return try {
+            val out = p.inputStream.bufferedReader().readText()
+            p.waitFor()
+            out
+        } finally {
+            watchdog.interrupt()
+        }
+    }
+
+    /** Tangkap logcat yang berkaitan, lalu coba mode cadangan lewat perintah shell. */
+    private fun startFallback() {
+        Thread {
+            try {
+                val log = runShell("logcat -d -t 4000 2>&1", 8000)
+                val keys = listOf("shizuku", "taskprocessmanager", "app_process", "UserService")
+                val hits = log.lineSequence()
+                    .filter { l -> keys.any { l.contains(it, ignoreCase = true) } }
+                    .toList()
+                    .takeLast(30)
+                note("--- logcat terkait (${hits.size} baris) ---")
+                hits.forEach { note(it.take(220)) }
+                note("--- akhir logcat ---")
+            } catch (e: Throwable) {
+                note("Logcat gagal: ${e.javaClass.simpleName}: ${e.message}")
+            }
+            try {
+                val probe = runShell("id; echo ok", 5000)
+                if (probe.contains("ok")) {
+                    note("Mode cadangan (shell) aktif: ${probe.lineSequence().first().take(80)}")
+                    service = ShellBackend { script, t ->
+                        try {
+                            runShell(script, t)
+                        } catch (e: Throwable) {
+                            ""
+                        }
+                    }
+                    _status.value = ShizukuStatus.READY
+                } else {
+                    note("Mode cadangan gagal: keluaran tidak dikenal: ${probe.take(120)}")
+                    _status.value = ShizukuStatus.FAILED
+                }
+            } catch (e: Throwable) {
+                note("Mode cadangan gagal: ${e.javaClass.simpleName}: ${e.message}")
+                _status.value = ShizukuStatus.FAILED
+            }
+        }.start()
     }
 
     @Volatile
@@ -87,6 +155,7 @@ class ShizukuController(context: Context) {
         }
 
         override fun onServiceDisconnected(name: ComponentName?) {
+            if (service is ShellBackend) return
             service = null
             val now = System.currentTimeMillis()
             if (now - firstDisconnectAt > 60_000) {
