@@ -53,7 +53,7 @@ class ShizukuController(context: Context) {
         }
     }
 
-    private val timeout = Runnable {
+    private val timeout: Runnable = Runnable {
         if (_status.value == ShizukuStatus.CONNECTING && service == null) {
             note("Batas waktu 10 dtk: layanan tidak menjawab")
             try {
@@ -70,11 +70,11 @@ class ShizukuController(context: Context) {
 
     val isReady: Boolean get() = service != null
 
-    private val userServiceArgs = Shizuku.UserServiceArgs(
+    private val userServiceArgs: Shizuku.UserServiceArgs = Shizuku.UserServiceArgs(
         ComponentName(context.packageName, ShizukuUserService::class.java.name),
     ).processNameSuffix("service").version(1)
 
-    private val connection = object : ServiceConnection {
+    private val connection: ServiceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
             if (binder != null && binder.pingBinder()) {
                 main.removeCallbacks(timeout)
