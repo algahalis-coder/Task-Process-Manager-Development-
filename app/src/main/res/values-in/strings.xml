@@ -280,7 +280,7 @@
     <string name="nt_custom_path">Jalur lain</string>
     <string name="nt_open_fm">Buka di File</string>
     <string name="nt_open_here">Buka di sini</string>
-    <string name="nt_fm_failed">Tidak ada aplikasi File yang bisa membuka folder itu. Dibuka di dalam aplikasi ini.</string>
+    <string name="nt_fm_failed">Tidak ada aplikasi File di HP ini yang bisa membuka folder itu.</string>
     <string name="nt_up">Naik</string>
     <string name="nt_back_to_list">Daftar folder</string>
     <string name="nt_need_access">Menjelajah folder di dalam aplikasi butuh izin Akses semua file. Aktifkan, lalu kembali ke sini.</string>
@@ -288,6 +288,11 @@
     <string name="nt_empty">Folder ini kosong.</string>
     <string name="nt_file_failed">Tidak ada aplikasi yang bisa membuka %1$s.</string>
     <string name="lock_perm_folder">Buka Folder</string>
+    <string name="nt_phone_storage">Penyimpanan Ponsel</string>
+    <string name="nt_addr_label">Alamat</string>
+    <string name="nt_path_invalid">Folder itu tidak ada atau di luar Penyimpanan Ponsel: %1$s</string>
+    <string name="nt_folder_locked">Folder sedang terkunci. Verifikasi dulu untuk membukanya.</string>
+    <string name="nt_unlock_folder">Verifikasi</string>
     <string name="toast_mode_ok">%1$s: %2$s</string>
     <string name="toast_mode_fail">%1$s tidak bisa diterapkan</string>
 </resources>

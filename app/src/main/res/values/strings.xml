@@ -280,7 +280,7 @@
     <string name="nt_custom_path">Other path</string>
     <string name="nt_open_fm">Open in file manager</string>
     <string name="nt_open_here">Open here</string>
-    <string name="nt_fm_failed">No file manager could open that folder. Opening it inside this app instead.</string>
+    <string name="nt_fm_failed">No file manager on this phone could open that folder.</string>
     <string name="nt_up">Up</string>
     <string name="nt_back_to_list">Folder list</string>
     <string name="nt_need_access">Browsing folders inside the app needs All files access. Turn it on, then come back.</string>
@@ -288,6 +288,11 @@
     <string name="nt_empty">This folder is empty.</string>
     <string name="nt_file_failed">No app could open %1$s.</string>
     <string name="lock_perm_folder">Open folders</string>
+    <string name="nt_phone_storage">Phone storage</string>
+    <string name="nt_addr_label">Address</string>
+    <string name="nt_path_invalid">That folder does not exist or is outside phone storage: %1$s</string>
+    <string name="nt_folder_locked">Folders are locked. Verify to open them.</string>
+    <string name="nt_unlock_folder">Verify</string>
     <string name="toast_mode_ok">%1$s: %2$s</string>
     <string name="toast_mode_fail">%1$s could not be applied</string>
 </resources>

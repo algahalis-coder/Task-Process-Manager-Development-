@@ -6,6 +6,20 @@ import android.provider.DocumentsContract
 import android.text.format.Formatter
 import android.webkit.MimeTypeMap
 import android.widget.Toast
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.IconButton
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -51,7 +65,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 private const val STORAGE_ROOT = "/storage/emulated/0"
-private val FOLDER_SHORTCUTS = listOf("Documents", "Download", "DCIM", "Pictures", "Music", "Movies")
+
+/** Akar penyimpanan dalam bentuk kanonik, dipakai untuk membatasi jalur agar tidak keluar dari sana. */
+private val ROOT: String by lazy { runCatching { File(STORAGE_ROOT).canonicalPath }.getOrDefault(STORAGE_ROOT) }
 
 private data class LaunchApp(val pkg: String, val label: String)
 
@@ -107,18 +123,52 @@ private fun openFile(ctx: Context, file: File): Boolean = try {
     false
 }
 
-/** Jalur B ditulis seperti /./Documents; "." berarti penyimpanan internal. */
-private fun displayPath(abs: String): String {
-    val rel = abs.removePrefix(STORAGE_ROOT).trim('/')
+/** Jalur ditulis seperti /./Documents; "/." berarti Penyimpanan Ponsel, "/" daftar awal. */
+private fun displayPath(abs: String?): String {
+    if (abs == null) return "/"
+    val rel = abs.removePrefix(ROOT).trim('/')
     return if (rel.isEmpty()) "/." else "/./$rel"
 }
 
-/** Tugas Baru: membuka aplikasi atau folder. Tidak mengubah sistem; membuka folder bisa dikunci. */
+private sealed interface Nav {
+    data object Home : Nav
+    data class Dir(val path: String) : Nav
+    data object Bad : Nav
+}
+
+/** Ubah teks alamat menjadi tujuan. Jalur dibatasi di dalam Penyimpanan Ponsel. */
+private fun resolve(input: String): Nav {
+    val s = input.trim()
+    if (s.isEmpty() || s == "/") return Nav.Home
+    var rel = s.trimStart('/')
+    rel = if (rel == ".") "" else rel.removePrefix("./")
+    val f = try {
+        File(ROOT, rel).canonicalFile
+    } catch (e: Exception) {
+        return Nav.Bad
+    }
+    val p = f.path
+    if (p != ROOT && !p.startsWith("$ROOT/")) return Nav.Bad
+    return if (f.isDirectory) Nav.Dir(p) else Nav.Bad
+}
+
+/** Ikon sesuai jenis file; .so memakai roda gigi sistem, ekstensi tak dikenal memakai ikon tanda tanya gelap. */
+private fun fileIconRes(name: String): Int = when (name.substringAfterLast('.', "").lowercase()) {
+    "jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "heif" -> R.drawable.ic_file_image
+    "mp3", "m4a", "wav", "ogg", "flac", "aac", "opus", "amr" -> R.drawable.ic_file_music
+    "mp4", "mkv", "avi", "mov", "webm", "3gp" -> R.drawable.ic_file_video
+    "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "rtf", "csv" -> R.drawable.ic_file_doc
+    "zip", "rar", "7z", "tar", "gz" -> R.drawable.ic_file_archive
+    "apk", "apks", "xapk" -> R.drawable.ic_file_apk
+    "txt" -> R.drawable.ic_file_txt
+    "so" -> R.drawable.ic_system
+    else -> R.drawable.ic_file_unknown
+}
+
+/** Tugas Baru: membuka aplikasi atau folder. Tidak mengubah sistem; tab Folder bisa dikunci. */
 @Composable
 fun NewTaskDialog(ui: UiState, vm: MonitorViewModel, auth: AuthController, onClose: () -> Unit) {
-    val ctx = LocalContext.current
     var tab by rememberSaveable { mutableIntStateOf(0) }
-    var browsePath by remember { mutableStateOf<String?>(null) }
 
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -135,16 +185,7 @@ fun NewTaskDialog(ui: UiState, vm: MonitorViewModel, auth: AuthController, onClo
                     Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text(stringResource(R.string.nt_tab_apps)) })
                     Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text(stringResource(R.string.nt_tab_folders)) })
                 }
-                if (tab == 0) {
-                    AppsTab(ui, vm, onClose)
-                } else {
-                    val path = browsePath
-                    if (path == null) {
-                        FoldersTab(auth, onBrowse = { browsePath = it })
-                    } else {
-                        FolderBrowser(ui, path, onNavigate = { browsePath = it }, onExit = { browsePath = null })
-                    }
-                }
+                if (tab == 0) AppsTab(ui, vm, onClose) else FolderTab(ui, auth)
             }
         }
     }
@@ -220,71 +261,49 @@ private fun AppsTab(ui: UiState, vm: MonitorViewModel, onClose: () -> Unit) {
     }
 }
 
+/** Tab Folder: verifikasi dulu (bila saklar Buka Folder hidup), lalu penjelajah langsung. */
 @Composable
-private fun FoldersTab(auth: AuthController, onBrowse: (String) -> Unit) {
-    val ctx = LocalContext.current
-    var custom by remember { mutableStateOf("") }
+private fun FolderTab(ui: UiState, auth: AuthController) {
+    var verified by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { auth.guard(LockKind.FOLDER) { verified = true } }
 
-    fun openA(rel: String) = auth.guard(LockKind.FOLDER) {
+    if (verified) {
+        FolderBrowser(ui)
+    } else {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(stringResource(R.string.nt_folder_locked), style = MaterialTheme.typography.bodyMedium)
+            Button(onClick = { auth.guard(LockKind.FOLDER) { verified = true } }) {
+                Text(stringResource(R.string.nt_unlock_folder))
+            }
+        }
+    }
+}
+
+/**
+ * Penjelajah folder di dalam aplikasi, hanya baca (tanpa hapus, pindah, atau ganti nama).
+ * Awalnya hanya "Penyimpanan Ponsel". Kolom alamat memakai penulisan /./ dan bisa diketik lalu Enter.
+ */
+@Composable
+private fun FolderBrowser(ui: UiState) {
+    val ctx = LocalContext.current
+    var path by remember { mutableStateOf<String?>(null) } // null = daftar awal
+    var error by remember { mutableStateOf<String?>(null) }
+    var addr by remember(path) { mutableStateOf(displayPath(path)) }
+
+    fun go() {
+        when (val n = resolve(addr)) {
+            Nav.Home -> { path = null; error = null }
+            is Nav.Dir -> { path = n.path; error = null }
+            Nav.Bad -> error = ctx.getString(R.string.nt_path_invalid, addr.trim())
+        }
+    }
+
+    fun openFm(abs: String) {
+        val rel = abs.removePrefix(ROOT).trim('/')
         if (!openInFileManager(ctx, rel)) {
             Toast.makeText(ctx, ctx.getString(R.string.nt_fm_failed), Toast.LENGTH_LONG).show()
-            onBrowse(if (rel.isEmpty()) STORAGE_ROOT else "$STORAGE_ROOT/$rel")
         }
     }
-
-    fun openB(rel: String) = auth.guard(LockKind.FOLDER) {
-        onBrowse(if (rel.isEmpty()) STORAGE_ROOT else "$STORAGE_ROOT/$rel")
-    }
-
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 8.dp)) {
-        Text(
-            stringResource(R.string.nt_folder_note),
-            style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-        )
-        FOLDER_SHORTCUTS.forEach { name ->
-            FolderRow(name, stringResource(R.string.nt_folder_a_hint)) { openA(name) }
-            FolderRow("/./$name", stringResource(R.string.nt_folder_b_hint)) { openB(name) }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        }
-        Text(
-            stringResource(R.string.nt_custom_path),
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp),
-        )
-        OutlinedTextField(
-            value = custom,
-            onValueChange = { custom = it },
-            singleLine = true,
-            label = { Text("Android/media") },
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-        )
-        Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { openA(custom.trim().trim('/')) }) { Text(stringResource(R.string.nt_open_fm)) }
-            OutlinedButton(onClick = { openB(custom.trim().trim('/')) }) { Text(stringResource(R.string.nt_open_here)) }
-        }
-    }
-}
-
-@Composable
-private fun FolderRow(title: String, hint: String, onClick: () -> Unit) {
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-    ) {
-        Text(title, style = MaterialTheme.typography.bodyLarge)
-        Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
-/** Jalur B: penjelajah folder di dalam aplikasi, hanya baca (tanpa hapus, pindah, atau ganti nama). */
-@Composable
-private fun FolderBrowser(ui: UiState, path: String, onNavigate: (String) -> Unit, onExit: () -> Unit) {
-    val ctx = LocalContext.current
-    val atRoot = path.trimEnd('/') == STORAGE_ROOT || !path.startsWith(STORAGE_ROOT)
 
     Column(Modifier.fillMaxSize()) {
         Row(
@@ -293,69 +312,140 @@ private fun FolderBrowser(ui: UiState, path: String, onNavigate: (String) -> Uni
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             OutlinedButton(
-                onClick = { File(path).parent?.let { onNavigate(it) } },
-                enabled = !atRoot,
+                onClick = {
+                    val cur = path
+                    if (cur != null) {
+                        val parent = File(cur).parent
+                        path = if (cur == ROOT || parent == null) null else parent
+                        error = null
+                    }
+                },
+                enabled = path != null,
             ) { Text(stringResource(R.string.nt_up)) }
-            OutlinedButton(onClick = onExit) { Text(stringResource(R.string.nt_back_to_list)) }
+            OutlinedTextField(
+                value = addr,
+                onValueChange = { addr = it },
+                singleLine = true,
+                label = { Text(stringResource(R.string.nt_addr_label)) },
+                isError = error != null,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                keyboardActions = KeyboardActions(onGo = { go() }),
+                modifier = Modifier.weight(1f),
+            )
         }
-        Text(
-            displayPath(path),
-            style = MaterialTheme.typography.titleSmall,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-        )
-        HorizontalDivider()
+        error?.let {
+            Text(
+                it,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
+        }
+        HorizontalDivider(Modifier.padding(top = 4.dp))
 
-        if (!ui.logPermission) {
+        val cur = path
+        if (cur == null) {
+            EntryRow(
+                iconRes = R.drawable.ic_folder,
+                title = stringResource(R.string.nt_phone_storage),
+                subtitle = "/.",
+                onClick = { path = ROOT },
+                onOpenInFm = { openFm(ROOT) },
+            )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        } else if (!ui.logPermission) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(stringResource(R.string.nt_need_access), style = MaterialTheme.typography.bodyMedium)
                 OutlinedButton(onClick = { openAllFilesAccess(ctx) }) { Text(stringResource(R.string.perm_enable)) }
             }
-            return@Column
+        } else {
+            FolderListing(cur, onEnter = { path = it }, onOpenInFm = ::openFm)
         }
+    }
+}
 
-        val listing by produceState<List<FileEntry>?>(null, path) {
-            value = null
-            value = withContext(Dispatchers.IO) { listFolder(File(path)) ?: emptyList() }
-        }
-        val unreadable by produceState(false, path) {
-            value = withContext(Dispatchers.IO) { File(path).listFiles() == null }
-        }
-        val list = listing
-        when {
-            list == null -> Text(stringResource(R.string.loading_data), modifier = Modifier.padding(16.dp))
-            unreadable -> Text(stringResource(R.string.nt_unreadable), modifier = Modifier.padding(16.dp))
-            list.isEmpty() -> Text(stringResource(R.string.nt_empty), modifier = Modifier.padding(16.dp))
-            else -> {
-                val df = remember { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT) }
-                LazyColumn(Modifier.fillMaxSize()) {
-                    items(list, key = { it.name }) { e ->
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    if (e.isDir) {
-                                        onNavigate(e.file.path)
-                                    } else if (!openFile(ctx, e.file)) {
-                                        Toast.makeText(ctx, ctx.getString(R.string.nt_file_failed, e.name), Toast.LENGTH_LONG).show()
-                                    }
-                                }
-                                .padding(horizontal = 16.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(if (e.isDir) "📁" else "📄", style = MaterialTheme.typography.titleMedium)
-                            Spacer(Modifier.width(12.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(e.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1)
-                                Text(
-                                    (if (e.isDir) "" else Formatter.formatShortFileSize(ctx, e.size) + " · ") +
-                                        df.format(Date(e.modified)),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
+private class Listing(val entries: List<FileEntry>?)
+
+@Composable
+private fun FolderListing(path: String, onEnter: (String) -> Unit, onOpenInFm: (String) -> Unit) {
+    val ctx = LocalContext.current
+    val listing by produceState<Listing?>(null, path) {
+        value = null
+        value = withContext(Dispatchers.IO) { Listing(listFolder(File(path))) }
+    }
+    val l = listing
+    val entries = l?.entries
+    when {
+        l == null -> Text(stringResource(R.string.loading_data), modifier = Modifier.padding(16.dp))
+        entries == null -> Text(stringResource(R.string.nt_unreadable), modifier = Modifier.padding(16.dp))
+        entries.isEmpty() -> Text(stringResource(R.string.nt_empty), modifier = Modifier.padding(16.dp))
+        else -> {
+            val df = remember { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT) }
+            LazyColumn(Modifier.fillMaxSize()) {
+                items(entries, key = { it.name }) { e ->
+                    EntryRow(
+                        iconRes = if (e.isDir) R.drawable.ic_folder else fileIconRes(e.name),
+                        title = e.name,
+                        subtitle = (if (e.isDir) "" else Formatter.formatShortFileSize(ctx, e.size) + " · ") +
+                            df.format(Date(e.modified)),
+                        onClick = {
+                            if (e.isDir) {
+                                onEnter(e.file.path)
+                            } else if (!openFile(ctx, e.file)) {
+                                Toast.makeText(ctx, ctx.getString(R.string.nt_file_failed, e.name), Toast.LENGTH_LONG).show()
                             }
-                        }
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    }
+                        },
+                        onOpenInFm = if (e.isDir) ({ onOpenInFm(e.file.path) }) else null,
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                }
+            }
+        }
+    }
+}
+
+/** Satu baris folder atau file. Pilihan "Buka di File" tersembunyi: tekan lama atau titik tiga. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun EntryRow(
+    iconRes: Int,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+    onOpenInFm: (() -> Unit)?,
+) {
+    var menu by remember { mutableStateOf(false) }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .combinedClickable(onClick = onClick, onLongClick = { if (onOpenInFm != null) menu = true })
+            .padding(start = 16.dp, top = 4.dp, bottom = 4.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Image(painterResource(iconRes), contentDescription = null, modifier = Modifier.size(36.dp))
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge, maxLines = 1)
+            Text(
+                subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+            )
+        }
+        if (onOpenInFm != null) {
+            Box {
+                IconButton(onClick = { menu = true }) {
+                    Image(painterResource(R.drawable.ic_more), contentDescription = null, modifier = Modifier.size(22.dp))
+                }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.nt_open_fm)) },
+                        onClick = {
+                            menu = false
+                            onOpenInFm()
+                        },
+                    )
                 }
             }
         }
