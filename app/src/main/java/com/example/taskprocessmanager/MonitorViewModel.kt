@@ -94,6 +94,7 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
 
     private val collector = StatsCollector(app)
     private val shizuku = ShizukuController(app)
+    val shizukuDiag = shizuku.diag
     private val sampler = ProcessSampler()
     private val logger = LogManager()
     private val settingsStore = SettingsStore(app)

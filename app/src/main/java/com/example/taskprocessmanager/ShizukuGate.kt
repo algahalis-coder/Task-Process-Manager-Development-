@@ -1,5 +1,8 @@
 package com.example.taskprocessmanager
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
@@ -11,6 +14,14 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -60,6 +71,11 @@ fun ShizukuSetup(status: ShizukuStatus, vm: MonitorViewModel) {
                 Text(stringResource(R.string.shizuku_connecting_body), style = MaterialTheme.typography.bodyMedium)
             }
 
+            ShizukuStatus.FAILED -> {
+                Text(stringResource(R.string.shizuku_failed_title), style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(R.string.shizuku_failed_body), style = MaterialTheme.typography.bodyMedium)
+            }
+
             ShizukuStatus.UNSUPPORTED -> {
                 Text(stringResource(R.string.shizuku_unsupported_title), style = MaterialTheme.typography.titleMedium)
                 Text(stringResource(R.string.shizuku_unsupported_body), style = MaterialTheme.typography.bodyMedium)
@@ -85,7 +101,27 @@ fun ShizukuSetup(status: ShizukuStatus, vm: MonitorViewModel) {
                     )
                 }
             }
-            OutlinedButton(onClick = { vm.refreshShizuku(force = true) }) { Text(stringResource(R.string.check_again)) }
+            OutlinedButton(onClick = { vm.refreshShizuku(force = true) }) {
+                Text(stringResource(if (status == ShizukuStatus.FAILED) R.string.retry else R.string.check_again))
+            }
+        }
+
+        val diag by vm.shizukuDiag.collectAsState()
+        if (diag.isNotEmpty()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    stringResource(R.string.diag_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = {
+                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    cm.setPrimaryClip(ClipData.newPlainText("diagnosis", diag))
+                }) { Text(stringResource(R.string.diag_copy)) }
+            }
+            SelectionContainer(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                Text(diag, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+            }
         }
     }
 }

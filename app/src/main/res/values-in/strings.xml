@@ -114,6 +114,12 @@
     <string name="shizuku_status_connecting">Menghubungkan ke Shizuku</string>
     <string name="shizuku_status_ready">Terhubung ke Shizuku</string>
     <string name="shizuku_status_unsupported">Versi Shizuku terlalu lama</string>
+    <string name="shizuku_status_failed">Gagal tersambung ke Shizuku</string>
+    <string name="shizuku_failed_title">Shizuku tidak menjawab</string>
+    <string name="shizuku_failed_body">Shizuku berjalan dan izin sudah diberikan, tetapi layanannya tidak mulai tepat waktu. Mulai ulang Shizuku, lalu ketuk Coba lagi. Kalau tetap gagal, salin diagnosis di bawah dan kirim ke pengembang.</string>
+    <string name="retry">Coba lagi</string>
+    <string name="diag_title">Diagnosis</string>
+    <string name="diag_copy">Salin</string>
     <string name="expand_all">Buka semua</string>
     <string name="collapse_all">Tutup semua</string>
     <string name="process_hint">%1$d proses · 100%% = 1 core · ketuk dua kali atau tekan lama pada nama untuk opsi</string>

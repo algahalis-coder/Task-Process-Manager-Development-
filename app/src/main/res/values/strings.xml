@@ -114,6 +114,12 @@
     <string name="shizuku_status_connecting">Connecting to Shizuku</string>
     <string name="shizuku_status_ready">Connected to Shizuku</string>
     <string name="shizuku_status_unsupported">Shizuku version is too old</string>
+    <string name="shizuku_status_failed">Could not connect to Shizuku</string>
+    <string name="shizuku_failed_title">Shizuku did not respond</string>
+    <string name="shizuku_failed_body">Shizuku is running and permission is granted, but its service did not start in time. Restart Shizuku, then tap Retry. If it keeps failing, copy the diagnosis below and send it to the developer.</string>
+    <string name="retry">Retry</string>
+    <string name="diag_title">Diagnosis</string>
+    <string name="diag_copy">Copy</string>
     <string name="expand_all">Expand all</string>
     <string name="collapse_all">Collapse all</string>
     <string name="process_hint">%1$d processes · 100%% = 1 core · double-tap or long-press a name for options</string>

@@ -4,7 +4,10 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -12,7 +15,7 @@ import rikka.shizuku.Shizuku
 
 const val SHIZUKU_PACKAGE = "moe.shizuku.privileged.api"
 
-enum class ShizukuStatus { NOT_RUNNING, NEED_PERMISSION, CONNECTING, READY, UNSUPPORTED }
+enum class ShizukuStatus { NOT_RUNNING, NEED_PERMISSION, CONNECTING, READY, UNSUPPORTED, FAILED }
 
 fun ShizukuStatus.text(ctx: Context): String = ctx.getString(
     when (this) {
@@ -21,6 +24,7 @@ fun ShizukuStatus.text(ctx: Context): String = ctx.getString(
         ShizukuStatus.CONNECTING -> R.string.shizuku_status_connecting
         ShizukuStatus.READY -> R.string.shizuku_status_ready
         ShizukuStatus.UNSUPPORTED -> R.string.shizuku_status_unsupported
+        ShizukuStatus.FAILED -> R.string.shizuku_status_failed
     },
 )
 
@@ -29,6 +33,37 @@ class ShizukuController(context: Context) {
 
     private val _status = MutableStateFlow(ShizukuStatus.NOT_RUNNING)
     val status: StateFlow<ShizukuStatus> = _status.asStateFlow()
+
+    private val _diag = MutableStateFlow("")
+
+    /** Catatan diagnosis sambungan (terbaru di bawah), untuk ditampilkan dan disalin pengguna. */
+    val diag: StateFlow<String> = _diag.asStateFlow()
+
+    private val diagLines = ArrayDeque<String>()
+    private val main = Handler(Looper.getMainLooper())
+    private var disconnects = 0
+    private var firstDisconnectAt = 0L
+
+    private fun note(msg: String) {
+        synchronized(diagLines) {
+            val t = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date())
+            diagLines.addLast("$t $msg")
+            while (diagLines.size > 40) diagLines.removeFirst()
+            _diag.value = diagLines.joinToString("\n")
+        }
+    }
+
+    private val timeout = Runnable {
+        if (_status.value == ShizukuStatus.CONNECTING && service == null) {
+            note("Batas waktu 10 dtk: layanan tidak menjawab")
+            try {
+                Shizuku.unbindUserService(userServiceArgs, connection, false)
+            } catch (e: Exception) {
+                note("unbind gagal: ${e.javaClass.simpleName}: ${e.message}")
+            }
+            _status.value = ShizukuStatus.FAILED
+        }
+    }
 
     @Volatile
     private var service: IUserService? = null
@@ -42,21 +77,42 @@ class ShizukuController(context: Context) {
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
             if (binder != null && binder.pingBinder()) {
+                main.removeCallbacks(timeout)
                 service = IUserService.Stub.asInterface(binder)
+                note("Layanan tersambung")
                 _status.value = ShizukuStatus.READY
+            } else {
+                note("onServiceConnected: binder null atau mati")
             }
         }
 
         override fun onServiceDisconnected(name: ComponentName?) {
             service = null
-            refresh()
+            val now = System.currentTimeMillis()
+            if (now - firstDisconnectAt > 60_000) {
+                firstDisconnectAt = now
+                disconnects = 0
+            }
+            disconnects++
+            note("Layanan terputus (ke-$disconnects dalam 1 menit)")
+            if (disconnects > 3) {
+                note("Terlalu sering putus, berhenti mencoba otomatis")
+                _status.value = ShizukuStatus.FAILED
+            } else {
+                _status.value = ShizukuStatus.NOT_RUNNING
+                main.postDelayed({ refresh() }, 2000L)
+            }
         }
     }
 
-    private val binderReceivedListener = Shizuku.OnBinderReceivedListener { refresh() }
+    private val binderReceivedListener = Shizuku.OnBinderReceivedListener {
+        note("Binder Shizuku diterima")
+        refresh()
+    }
 
     private val binderDeadListener = Shizuku.OnBinderDeadListener {
         service = null
+        note("Binder Shizuku mati")
         _status.value = ShizukuStatus.NOT_RUNNING
     }
 
@@ -70,6 +126,7 @@ class ShizukuController(context: Context) {
         }
 
     init {
+        note("Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT}), ${Build.MANUFACTURER} ${Build.MODEL}")
         Shizuku.addBinderReceivedListenerSticky(binderReceivedListener)
         Shizuku.addBinderDeadListener(binderDeadListener)
         Shizuku.addRequestPermissionResultListener(permissionListener)
@@ -78,16 +135,33 @@ class ShizukuController(context: Context) {
     /** Periksa ulang kondisi Shizuku dan sambungkan jika memungkinkan. */
     fun refresh(force: Boolean = false) {
         try {
+            if (force) {
+                disconnects = 0
+                main.removeCallbacks(timeout)
+                if (service == null && _status.value != ShizukuStatus.READY) {
+                    try {
+                        Shizuku.unbindUserService(userServiceArgs, connection, false)
+                    } catch (e: Exception) {
+                        // abaikan
+                    }
+                    if (_status.value == ShizukuStatus.CONNECTING || _status.value == ShizukuStatus.FAILED) {
+                        _status.value = ShizukuStatus.NOT_RUNNING
+                    }
+                }
+            }
             if (!Shizuku.pingBinder()) {
                 service = null
+                note("pingBinder: Shizuku tidak berjalan")
                 _status.value = ShizukuStatus.NOT_RUNNING
                 return
             }
             if (Shizuku.isPreV11()) {
+                note("Shizuku terlalu lama (pra-v11)")
                 _status.value = ShizukuStatus.UNSUPPORTED
                 return
             }
             if (Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
+                note("Izin Shizuku belum diberikan")
                 _status.value = ShizukuStatus.NEED_PERMISSION
                 return
             }
@@ -96,12 +170,20 @@ class ShizukuController(context: Context) {
                 return
             }
             if (_status.value == ShizukuStatus.CONNECTING && !force) return
+            if (_status.value == ShizukuStatus.FAILED && !force) return
 
+            val ver = try { Shizuku.getVersion() } catch (e: Exception) { -1 }
+            val uid = try { Shizuku.getUid() } catch (e: Exception) { -1 }
+            note("Menyambung: API Shizuku v$ver, uid server $uid")
             _status.value = ShizukuStatus.CONNECTING
+            main.removeCallbacks(timeout)
+            main.postDelayed(timeout, 10_000L)
             Shizuku.bindUserService(userServiceArgs, connection)
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             service = null
-            _status.value = ShizukuStatus.NOT_RUNNING
+            main.removeCallbacks(timeout)
+            note("Gagal menyambung: ${e.javaClass.simpleName}: ${e.message}")
+            _status.value = ShizukuStatus.FAILED
         }
     }
 
@@ -169,6 +251,7 @@ class ShizukuController(context: Context) {
         Shizuku.removeBinderReceivedListener(binderReceivedListener)
         Shizuku.removeBinderDeadListener(binderDeadListener)
         Shizuku.removeRequestPermissionResultListener(permissionListener)
+        main.removeCallbacks(timeout)
         try {
             Shizuku.unbindUserService(userServiceArgs, connection, true)
         } catch (e: Exception) {
