@@ -13,7 +13,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -22,9 +28,22 @@ import androidx.compose.ui.unit.dp
 import java.text.DateFormat
 import java.util.Date
 
-/** Halaman Performance Phone: ringkasan kinerja seluruh HP. Tidak butuh Shizuku. */
+/** Halaman Performance Phone: tab Ringkasan (kinerja seluruh HP) dan tab Audio. */
 @Composable
-fun PerformanceScreen(ui: UiState) {
+fun PerformanceScreen(ui: UiState, vm: MonitorViewModel) {
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    Column(Modifier.fillMaxSize()) {
+        TabRow(selectedTabIndex = tab) {
+            Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text(stringResource(R.string.perf_tab_overview)) })
+            Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text(stringResource(R.string.perf_tab_audio)) })
+        }
+        if (tab == 0) PerformanceOverview(ui) else AudioScreen(ui, vm)
+    }
+}
+
+/** Isi tab Ringkasan. Tidak butuh Shizuku. */
+@Composable
+private fun PerformanceOverview(ui: UiState) {
     val context = LocalContext.current
     val s = ui.snapshot
 

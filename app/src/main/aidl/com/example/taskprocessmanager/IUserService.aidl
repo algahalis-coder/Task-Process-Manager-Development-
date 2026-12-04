@@ -37,4 +37,7 @@ interface IUserService {
 
     // Total unduh/unggah per UID aplikasi: "uid \t rxBytes \t txBytes". Kosong = tidak tersedia.
     String sampleNet() = 10;
+
+    // Baris "AudioPlaybackConfiguration" dari `dumpsys audio` (pemutar suara aktif).
+    String audioPlayers() = 11;
 }

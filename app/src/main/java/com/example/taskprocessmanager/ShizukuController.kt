@@ -150,6 +150,12 @@ class ShizukuController(context: Context) {
         }
     }
 
+    fun audioPlayers(): String? = try {
+        service?.audioPlayers()
+    } catch (e: Exception) {
+        null
+    }
+
     fun sampleNet(): String? = try {
         service?.sampleNet()
     } catch (e: Exception) {
@@ -160,7 +166,7 @@ class ShizukuController(context: Context) {
 
     private val userServiceArgs: Shizuku.UserServiceArgs = Shizuku.UserServiceArgs(
         ComponentName(context.packageName, ShizukuUserService::class.java.name),
-    ).processNameSuffix("service").version(2)
+    ).processNameSuffix("service").version(3)
 
     private val connection: ServiceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {

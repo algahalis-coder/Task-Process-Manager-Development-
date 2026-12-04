@@ -1,0 +1,343 @@
+package com.example.taskprocessmanager
+
+import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
+import android.os.Build
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material3.Card
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+
+private enum class Kind { INTERNAL, EXTERNAL, BLUETOOTH }
+
+private class AudioDev(
+    val id: Int,
+    val name: String,
+    val kind: Kind,
+    @DrawableRes val icon: Int,
+    val address: String,
+    val detail: String,
+    val active: Boolean,
+)
+
+private class Volume(val labelRes: Int, val now: Int, val max: Int)
+
+private val BT_TYPES = setOf(7, 8, 23, 26, 27, 30)
+private val INTERNAL_TYPES = setOf(1, 2, 18, 21, 24, 25)
+
+private fun kindOf(type: Int) = when {
+    type in BT_TYPES -> Kind.BLUETOOTH
+    type in INTERNAL_TYPES -> Kind.INTERNAL
+    else -> Kind.EXTERNAL
+}
+
+@DrawableRes
+private fun iconOf(type: Int): Int = when (type) {
+    1, 2, 18, 21, 24 -> R.drawable.ic_audio_speaker
+    3, 22 -> R.drawable.ic_audio_headset
+    4 -> R.drawable.ic_audio_headphone
+    9, 10, 29 -> R.drawable.ic_audio_hdmi
+    7, 8, 23, 26, 27, 30 -> R.drawable.ic_audio_bt
+    5, 6, 11, 12, 13, 19 -> R.drawable.ic_audio_usb
+    else -> R.drawable.ic_audio_unknown
+}
+
+private fun defaultName(ctx: Context, type: Int): String = ctx.getString(
+    when (type) {
+        2, 24 -> R.string.audio_name_speaker
+        1 -> R.string.audio_name_earpiece
+        4 -> R.string.audio_name_headphones
+        3, 22 -> R.string.audio_name_headset
+        7, 8, 23, 26, 27, 30 -> R.string.audio_name_bluetooth
+        9, 10, 29 -> R.string.audio_name_hdmi
+        11, 12, 13, 19, 5, 6 -> R.string.audio_name_usb
+        else -> R.string.audio_name_unknown
+    },
+)
+
+private fun encodingName(e: Int): String? = when (e) {
+    2 -> "PCM 16-bit"
+    3 -> "PCM 8-bit"
+    4 -> "PCM float"
+    21 -> "PCM 24-bit"
+    22 -> "PCM 32-bit"
+    5 -> "AC3"
+    6 -> "E-AC3"
+    7 -> "DTS"
+    8 -> "DTS-HD"
+    else -> null
+}
+
+/** Perangkat yang sedang dipakai untuk media (Android 13 ke atas), atau perkiraan dari urutan prioritas. */
+private fun activeIds(am: AudioManager, devs: List<AudioDeviceInfo>): Set<Int> {
+    if (Build.VERSION.SDK_INT >= 33) {
+        try {
+            val attrs = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).build()
+            val ids = am.getAudioDevicesForAttributes(attrs).map { it.id }.toSet()
+            if (ids.isNotEmpty()) return ids
+        } catch (e: Exception) {
+            // jatuh ke perkiraan
+        }
+    }
+    val groups = listOf(
+        setOf(3, 4, 22, 11, 12, 5, 6),
+        setOf(8, 26, 27, 23, 30),
+        setOf(9, 10, 29),
+        setOf(2, 24),
+    )
+    for (g in groups) {
+        val d = devs.firstOrNull { it.type in g }
+        if (d != null) return setOf(d.id)
+    }
+    return emptySet()
+}
+
+private fun loadDevices(ctx: Context): List<AudioDev> {
+    val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    val raw = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).toList()
+    val active = activeIds(am, raw)
+    return raw.map { d ->
+        val name = d.productName?.toString()?.trim().orEmpty().ifEmpty { defaultName(ctx, d.type) }
+        val parts = ArrayList<String>()
+        val ch = d.channelCounts.maxOrNull()
+        if (ch != null && ch > 0) parts.add(ctx.getString(R.string.audio_channels, ch))
+        val rates = d.sampleRates.filter { it > 0 }.sorted()
+        if (rates.isNotEmpty()) {
+            val top = rates.last()
+            parts.add(if (top % 1000 == 0) "${top / 1000} kHz" else "%.1f kHz".format(top / 1000f))
+        }
+        val enc = d.encodings.mapNotNull { encodingName(it) }.distinct().take(2)
+        if (enc.isNotEmpty()) parts.add(enc.joinToString(" / "))
+        AudioDev(
+            id = d.id,
+            name = name,
+            kind = kindOf(d.type),
+            icon = iconOf(d.type),
+            address = try { d.address.orEmpty() } catch (e: Exception) { "" },
+            detail = parts.joinToString(" · "),
+            active = d.id in active,
+        )
+    }.sortedWith(compareByDescending<AudioDev> { it.active }.thenBy { it.name.lowercase() })
+}
+
+private fun loadVolumes(ctx: Context): List<Volume> {
+    val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    return listOf(
+        R.string.vol_media to AudioManager.STREAM_MUSIC,
+        R.string.vol_ring to AudioManager.STREAM_RING,
+        R.string.vol_call to AudioManager.STREAM_VOICE_CALL,
+        R.string.vol_alarm to AudioManager.STREAM_ALARM,
+        R.string.vol_notif to AudioManager.STREAM_NOTIFICATION,
+    ).map { (res, stream) ->
+        Volume(res, am.getStreamVolume(stream), am.getStreamMaxVolume(stream))
+    }
+}
+
+private val PLAYER_PID = Regex("u/pid:\\d+/(\\d+)")
+private val PLAYER_DEV = Regex("deviceIds?:\\[?([\\d, ]*)\\]?")
+
+/** Yang sedang memutar suara: (pid, id perangkat atau null). */
+private fun parsePlayers(raw: String): List<Pair<Int, Int?>> {
+    val out = ArrayList<Pair<Int, Int?>>()
+    raw.lineSequence().forEach { l ->
+        if (!l.contains("state:started")) return@forEach
+        val pid = PLAYER_PID.find(l)?.groupValues?.get(1)?.toIntOrNull() ?: return@forEach
+        val dev = PLAYER_DEV.find(l)?.groupValues?.get(1)?.split(',')?.firstOrNull()?.trim()?.toIntOrNull()
+        out.add(pid to dev)
+    }
+    return out
+}
+
+/** Tab Audio di Performa: hanya melihat perangkat keluaran suara, volume, dan pemutar yang aktif. */
+@Composable
+fun AudioScreen(ui: UiState, vm: MonitorViewModel) {
+    val ctx = LocalContext.current
+    var tick by remember { mutableIntStateOf(0) }
+    var devices by remember { mutableStateOf<List<AudioDev>>(emptyList()) }
+    var volumes by remember { mutableStateOf<List<Volume>>(emptyList()) }
+    var players by remember { mutableStateOf<List<Pair<Int, Int?>>?>(null) }
+
+    DisposableEffect(ctx) {
+        val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val cb = object : AudioDeviceCallback() {
+            override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) {
+                tick++
+            }
+
+            override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) {
+                tick++
+            }
+        }
+        am.registerAudioDeviceCallback(cb, null)
+        onDispose { am.unregisterAudioDeviceCallback(cb) }
+    }
+
+    LaunchedEffect(tick) {
+        devices = withContext(Dispatchers.Default) { loadDevices(ctx) }
+    }
+    LaunchedEffect(Unit) {
+        while (true) {
+            volumes = withContext(Dispatchers.Default) { loadVolumes(ctx) }
+            devices = withContext(Dispatchers.Default) { loadDevices(ctx) }
+            delay(2000)
+        }
+    }
+    val ready = ui.shizuku == ShizukuStatus.READY
+    LaunchedEffect(ready) {
+        if (!ready) {
+            players = null
+            return@LaunchedEffect
+        }
+        while (true) {
+            val raw = withContext(Dispatchers.IO) { vm.audioPlayersRaw() }
+            players = if (raw == null) null else parsePlayers(raw)
+            delay(3000)
+        }
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item {
+            Text(stringResource(R.string.audio_devices_title), style = MaterialTheme.typography.titleMedium)
+        }
+        if (devices.isEmpty()) {
+            item { Text(stringResource(R.string.audio_no_devices), style = MaterialTheme.typography.bodyMedium) }
+        }
+        items(devices.size) { i -> DeviceCard(devices[i]) }
+
+        item {
+            Text(
+                stringResource(R.string.audio_volume_title),
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.padding(top = 8.dp),
+            )
+        }
+        item {
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    volumes.forEach { v ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                stringResource(v.labelRes),
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.weight(0.38f),
+                            )
+                            LinearProgressIndicator(
+                                progress = { if (v.max > 0) v.now.toFloat() / v.max else 0f },
+                                modifier = Modifier.weight(0.42f).padding(horizontal = 8.dp),
+                            )
+                            Text(
+                                "${v.now}/${v.max}",
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.weight(0.2f),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        val pl = players
+        if (ready && pl != null) {
+            item {
+                Text(
+                    stringResource(R.string.audio_playing_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            }
+            if (pl.isEmpty()) {
+                item {
+                    Text(stringResource(R.string.audio_playing_none), style = MaterialTheme.typography.bodyMedium)
+                }
+            } else {
+                items(pl.size) { i ->
+                    val (pid, devId) = pl[i]
+                    val proc = ui.processes.firstOrNull { it.pid == pid }
+                    val who = proc?.displayName ?: "PID $pid"
+                    val dev = devices.firstOrNull { it.id == devId }?.name ?: "-"
+                    Text("$who  →  $dev", style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DeviceCard(d: AudioDev) {
+    Card(Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.Top) {
+            Image(painterResource(d.icon), contentDescription = null, modifier = Modifier.size(48.dp))
+            Column(Modifier.weight(1f).padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        d.name,
+                        style = MaterialTheme.typography.titleSmall,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (d.active) {
+                        Text(
+                            stringResource(R.string.audio_active_badge),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
+                if (d.address.isNotEmpty() && d.kind == Kind.BLUETOOTH) {
+                    Text(
+                        stringResource(R.string.audio_address, d.address),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                if (d.detail.isNotEmpty()) {
+                    Text(d.detail, style = MaterialTheme.typography.bodySmall)
+                }
+                Text(
+                    stringResource(
+                        when (d.kind) {
+                            Kind.INTERNAL -> R.string.audio_kind_internal
+                            Kind.EXTERNAL -> R.string.audio_kind_external
+                            Kind.BLUETOOTH -> R.string.audio_kind_bluetooth
+                        },
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}

@@ -133,6 +133,11 @@ class ShellBackend(private val run: (script: String, timeoutMs: Long) -> String)
         return sb.toString()
     }
 
+    override fun audioPlayers(): String =
+        run("dumpsys audio 2>/dev/null", 6000).lineSequence()
+            .filter { it.contains("AudioPlaybackConfiguration") }
+            .joinToString("\n")
+
     override fun setOptions(flags: Int) {
         ioEnabled = (flags and 1) != 0
     }

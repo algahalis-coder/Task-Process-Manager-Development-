@@ -325,6 +325,11 @@ class ShizukuUserService : IUserService.Stub() {
         ""
     }
 
+    override fun audioPlayers(): String {
+        val out = runCommand(listOf("dumpsys", "audio"), 5000)
+        return out.lineSequence().filter { it.contains("AudioPlaybackConfiguration") }.joinToString("\n")
+    }
+
     override fun setOptions(flags: Int) {
         ioEnabled = (flags and 1) != 0
     }

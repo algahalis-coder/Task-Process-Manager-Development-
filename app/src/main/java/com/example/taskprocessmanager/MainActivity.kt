@@ -157,7 +157,7 @@ fun MonitorApp(vm: MonitorViewModel, auth: AuthController) {
                     Screens.DETAIL -> DetailScreen(ui, vm, actions)
                     Screens.SERVICE -> ServiceScreen(ui, vm)
                     Screens.BACKGROUND -> BackgroundScreen(ui, vm, actions)
-                    Screens.PERFORMANCE -> PerformanceScreen(ui)
+                    Screens.PERFORMANCE -> PerformanceScreen(ui, vm)
                     Screens.LOG -> LogScreen(ui, vm)
                     Screens.SETTINGS -> SettingsScreen(ui, vm, auth)
                 }
