@@ -358,7 +358,6 @@ private fun PropertiesSheet(
             PropRow(stringResource(R.string.prop_pid), cur.pid.toString())
             PropRow(stringResource(R.string.prop_ppid), cur.ppid.toString())
             PropRow(stringResource(R.string.prop_status), stateText(ctx, cur.state))
-            PropRow(stringResource(R.string.prop_arch), cur.arch)
             PropRow(stringResource(R.string.prop_owner), uidToName(cur.uid))
             PropRow(
                 stringResource(R.string.prop_priority),

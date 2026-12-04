@@ -22,45 +22,53 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 
-private fun detailComparator(index: Int): Comparator<ProcessInfo> = when (index) {
-    -1 -> compareBy<ProcessInfo> { it.displayName.lowercase() }
-    0 -> compareBy<ProcessInfo> { it.pid }
-    1 -> compareBy<ProcessInfo> { it.state }
-    2 -> compareBy<ProcessInfo> { it.arch }
-    3 -> compareBy<ProcessInfo> { it.cpuPercent }
-    4 -> compareBy<ProcessInfo> { it.rssKb }
-    5 -> compareBy<ProcessInfo> { it.threads }
-    6 -> compareBy<ProcessInfo> { uidToName(it.uid) }
+private fun detailComparator(id: String): Comparator<ProcessInfo> = when (id) {
+    "name" -> compareBy<ProcessInfo> { it.displayName.lowercase() }
+    "pid" -> compareBy<ProcessInfo> { it.pid }
+    "status" -> compareBy<ProcessInfo> { it.state }
+    "cpu" -> compareBy<ProcessInfo> { it.cpuPercent }
+    "ram" -> compareBy<ProcessInfo> { it.rssKb }
+    "read" -> compareBy<ProcessInfo> { it.readBps }
+    "write" -> compareBy<ProcessInfo> { it.writeBps }
+    "down" -> compareBy<ProcessInfo> { it.netDownBps }
+    "up" -> compareBy<ProcessInfo> { it.netUpBps }
+    "threads" -> compareBy<ProcessInfo> { it.threads }
+    "owner" -> compareBy<ProcessInfo> { uidToName(it.uid) }
     else -> compareBy<ProcessInfo> { it.ppid }
 }
 
-/** Kolom angka (CPU, RAM, Thread) pertama kali diurutkan menurun, sisanya menaik. */
-private fun defaultDesc(index: Int) = index == 3 || index == 4 || index == 5
+/** Kolom angka pertama kali diurutkan menurun, sisanya menaik. */
+private fun defaultDesc(id: String) = id in setOf("cpu", "ram", "read", "write", "down", "up", "threads")
 
 /** Halaman Detail Process: tabel datar semua proses seperti tab Details di Task Manager. */
 @Composable
 fun DetailScreen(ui: UiState, vm: MonitorViewModel, actions: ProcessActionState) {
     ShizukuGate(ui.shizuku, vm) {
         val ctx = LocalContext.current
-        val columns = remember(ctx) {
+        val colDisk = ui.settings.colDisk
+        val colNet = ui.settings.colNet
+        val cols = remember(ctx, colDisk, colNet) {
             listOf(
-                TableColumn(ctx.getString(R.string.col_pid), 70.dp, alignEnd = true) { it.pid.toString() },
-                TableColumn(ctx.getString(R.string.col_status), 120.dp) { stateText(ctx, it.state) },
-                TableColumn(ctx.getString(R.string.col_arch), 110.dp) { it.arch },
-                TableColumn(ctx.getString(R.string.col_cpu), 80.dp, alignEnd = true, pill = { cpuPill(it.cpuPercent) }) { "%.1f %%".format(it.cpuPercent) },
-                TableColumn(ctx.getString(R.string.col_ram), 90.dp, alignEnd = true, pill = { ramPill(it.rssKb) }) { formatBytes(it.rssKb * 1024) },
-                TableColumn(ctx.getString(R.string.col_threads), 80.dp, alignEnd = true) { it.threads.toString() },
-                TableColumn(ctx.getString(R.string.col_owner), 100.dp) { uidToName(it.uid) },
-                TableColumn(ctx.getString(R.string.col_ppid), 80.dp, alignEnd = true) { it.ppid.toString() },
+                "pid" to TableColumn(ctx.getString(R.string.col_pid), 70.dp, alignEnd = true) { it.pid.toString() },
+                "status" to TableColumn(ctx.getString(R.string.col_status), 120.dp) { stateText(ctx, it.state) },
+                "cpu" to TableColumn(ctx.getString(R.string.col_cpu), 80.dp, alignEnd = true, pill = { cpuPill(it.cpuPercent) }) { "%.1f %%".format(it.cpuPercent) },
+                "ram" to TableColumn(ctx.getString(R.string.col_ram), 90.dp, alignEnd = true, pill = { ramPill(it.rssKb) }) { formatBytes(it.rssKb * 1024) },
+            ) + extraColumns(ctx, colDisk, colNet) + listOf(
+                "threads" to TableColumn(ctx.getString(R.string.col_threads), 80.dp, alignEnd = true) { it.threads.toString() },
+                "owner" to TableColumn(ctx.getString(R.string.col_owner), 100.dp) { uidToName(it.uid) },
+                "ppid" to TableColumn(ctx.getString(R.string.col_ppid), 80.dp, alignEnd = true) { it.ppid.toString() },
             )
         }
+        val columns = remember(cols) { cols.map { it.second } }
 
-        var sortIndex by rememberSaveable { mutableIntStateOf(3) }
+        var sortId by rememberSaveable { mutableStateOf("cpu") }
         var sortDesc by rememberSaveable { mutableStateOf(true) }
+        val sortIndex = cols.indexOfFirst { it.first == sortId }.let { if (it < 0 && sortId != "name") 2 else it }
+        val activeId = if (sortId == "name") "name" else cols.getOrNull(sortIndex)?.first ?: "cpu"
 
         val all = remember(ui.processes, ui.kills) { withKillGhosts(ui.processes, ui.kills) }
-        val rows = remember(all, sortIndex, sortDesc) {
-            val cmp = detailComparator(sortIndex).let { if (sortDesc) it.reversed() else it }
+        val rows = remember(all, activeId, sortDesc) {
+            val cmp = detailComparator(activeId).let { if (sortDesc) it.reversed() else it }
             all.sortedWith(cmp).map { TableRow(it) }
         }
 
@@ -90,11 +98,12 @@ fun DetailScreen(ui: UiState, vm: MonitorViewModel, actions: ProcessActionState)
                 sortIndex = sortIndex,
                 sortDesc = sortDesc,
                 onSort = { i ->
-                    if (i == sortIndex) {
+                    val id = if (i < 0) "name" else cols.getOrNull(i)?.first ?: "cpu"
+                    if (id == activeId) {
                         sortDesc = !sortDesc
                     } else {
-                        sortIndex = i
-                        sortDesc = defaultDesc(i)
+                        sortId = id
+                        sortDesc = defaultDesc(id)
                     }
                 },
                 onToggle = {},

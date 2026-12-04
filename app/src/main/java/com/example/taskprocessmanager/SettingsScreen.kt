@@ -94,6 +94,16 @@ fun SettingsScreen(ui: UiState, vm: MonitorViewModel, auth: AuthController) {
             style = MaterialTheme.typography.bodySmall,
         )
 
+        Header(stringResource(R.string.set_columns))
+        LockSwitch(R.string.set_col_disk, s.colDisk) { vm.setColDisk(it) }
+        LockSwitch(R.string.set_col_net, s.colNet) { vm.setColNet(it) }
+        Text(stringResource(R.string.set_columns_note), style = MaterialTheme.typography.bodySmall)
+        val selfCpu = ui.processes.filter { it.isSelf }.sumOf { it.cpuPercent.toDouble() }
+        Text(
+            stringResource(R.string.set_self_cpu, "%.1f".format(selfCpu)),
+            style = MaterialTheme.typography.bodySmall,
+        )
+
         LockSection(ui, vm, auth)
 
         Header(stringResource(R.string.set_modes))

@@ -31,4 +31,10 @@ interface IUserService {
     // Terapkan mode ke satu aplikasi. mode: 0 Normal, 1 Efficiency, 2 Sleeping, 3 Beku, 4 Bebas.
     // Hasil: baris pertama "berhasil/total", baris berikutnya nama perintah yang gagal.
     String applyMode(String pkg, int mode) = 8;
+
+    // Opsi pemantauan. Bit 0 = baca/tulis disk per proses (/proc/<pid>/io).
+    void setOptions(int flags) = 9;
+
+    // Total unduh/unggah per UID aplikasi: "uid \t rxBytes \t txBytes". Kosong = tidak tersedia.
+    String sampleNet() = 10;
 }

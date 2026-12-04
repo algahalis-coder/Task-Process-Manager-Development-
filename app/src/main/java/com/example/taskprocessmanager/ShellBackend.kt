@@ -12,6 +12,9 @@ import android.system.OsConstants
  */
 class ShellBackend(private val run: (script: String, timeoutMs: Long) -> String) : IUserService.Stub() {
 
+    @Volatile
+    private var ioEnabled = false
+
     private fun q(s: String) = "'" + s.replace("'", "'\\''") + "'"
 
     /** Jalankan satu perintah; hasilnya (teks keluaran, kode keluar). */
@@ -36,7 +39,13 @@ class ShellBackend(private val run: (script: String, timeoutMs: Long) -> String)
             for f in /proc/[0-9]*/oom_score_adj; do read -r v < §f 2>/dev/null && echo "§f §v"; done
             echo '#PS'
             ps -A -o PID,UID,ARGS 2>/dev/null
-        """.trimIndent().replace('§', '$')
+        """.trimIndent().replace('§', '$') + (
+            if (ioEnabled) {
+                "\necho '#IO'\ngrep -H -E '^(read|write)_bytes' /proc/[0-9]*/io 2>/dev/null\n"
+            } else {
+                ""
+            }
+            )
         val out = run(script, 15000)
         if (out.isEmpty()) return ""
 
@@ -44,6 +53,8 @@ class ShellBackend(private val run: (script: String, timeoutMs: Long) -> String)
         val oom = HashMap<Int, Int>()
         val psUid = HashMap<Int, Int>()
         val psName = HashMap<Int, String>()
+        val ioR = HashMap<Int, Long>()
+        val ioW = HashMap<Int, Long>()
         var sec = ' '
         for (line in out.lineSequence()) {
             if (line == "#STAT") {
@@ -52,6 +63,17 @@ class ShellBackend(private val run: (script: String, timeoutMs: Long) -> String)
                 sec = 'O'
             } else if (line == "#PS") {
                 sec = 'P'
+            } else if (line == "#IO") {
+                sec = 'I'
+            } else if (sec == 'I') {
+                val m = IO_REGEX.find(line)
+                if (m != null) {
+                    val pid = m.groupValues[1].toIntOrNull()
+                    val v = m.groupValues[3].toLongOrNull()
+                    if (pid != null && v != null) {
+                        if (m.groupValues[2] == "read") ioR[pid] = v else ioW[pid] = v
+                    }
+                }
             } else if (sec == 'S') {
                 if (line.isNotEmpty()) stats.add(line)
             } else if (sec == 'O') {
@@ -101,12 +123,25 @@ class ShellBackend(private val run: (script: String, timeoutMs: Long) -> String)
                     .append(psUid[pid] ?: -1).append('\t')
                     .append(oom[pid] ?: 0).append('\t')
                     .append("-").append('\t')
-                    .append(name).append('\n')
+                    .append(name).append('\t')
+                    .append(ioR[pid] ?: -1L).append('\t')
+                    .append(ioW[pid] ?: -1L).append('\n')
             } catch (e: Exception) {
                 // baris rusak atau proses sudah berakhir; lewati
             }
         }
         return sb.toString()
+    }
+
+    override fun setOptions(flags: Int) {
+        ioEnabled = (flags and 1) != 0
+    }
+
+    override fun sampleNet(): String {
+        run("cmd netstats poll --no-persist >/dev/null 2>&1", 3000)
+        var out = NetStatsParser.parse(run("dumpsys netstats --full 2>/dev/null", 8000))
+        if (out.isEmpty()) out = NetStatsParser.parse(run("dumpsys netstats detail 2>/dev/null", 8000))
+        return out
     }
 
     override fun killPid(pid: Int, signal: Int): Int {
@@ -254,6 +289,7 @@ class ShellBackend(private val run: (script: String, timeoutMs: Long) -> String)
         val PKG_REGEX = Regex("[A-Za-z0-9_.]+")
         val PATH_REGEX = Regex("[A-Za-z0-9_/.\\-]+")
         val WS = Regex("\\s+")
+        val IO_REGEX = Regex("/proc/(\\d+)/io:(read|write)_bytes:\\s*(\\d+)")
         val OOM_REGEX = Regex("/proc/(\\d+)/oom_score_adj (-?\\d+)")
         val SERVICE_REGEX = Regex("ServiceRecord\\{\\S+ u\\d+ ([^\\s}]+)")
         val PID_REGEX = Regex("ProcessRecord\\{\\S+ (\\d+):")

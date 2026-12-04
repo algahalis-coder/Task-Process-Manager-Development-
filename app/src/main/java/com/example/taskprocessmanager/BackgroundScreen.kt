@@ -28,12 +28,15 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 
-private fun bgComparator(index: Int): Comparator<ProcessInfo> = when (index) {
-    -1 -> compareBy<ProcessInfo> { it.displayName.lowercase() }
-    0 -> compareBy<ProcessInfo> { it.oomAdj }
-    1 -> compareBy<ProcessInfo> { it.cpuPercent }
-    2 -> compareBy<ProcessInfo> { it.rssKb }
-    3 -> compareBy<ProcessInfo> { it.pid }
+private fun bgComparator(id: String): Comparator<ProcessInfo> = when (id) {
+    "name" -> compareBy<ProcessInfo> { it.displayName.lowercase() }
+    "cpu" -> compareBy<ProcessInfo> { it.cpuPercent }
+    "ram" -> compareBy<ProcessInfo> { it.rssKb }
+    "read" -> compareBy<ProcessInfo> { it.readBps }
+    "write" -> compareBy<ProcessInfo> { it.writeBps }
+    "down" -> compareBy<ProcessInfo> { it.netDownBps }
+    "up" -> compareBy<ProcessInfo> { it.netUpBps }
+    "pid" -> compareBy<ProcessInfo> { it.pid }
     else -> compareBy<ProcessInfo> { it.oomAdj }
 }
 
@@ -45,26 +48,32 @@ private fun bgComparator(index: Int): Comparator<ProcessInfo> = when (index) {
 fun BackgroundScreen(ui: UiState, vm: MonitorViewModel, actions: ProcessActionState) {
     ShizukuGate(ui.shizuku, vm) {
         val ctx = LocalContext.current
-        val columns = remember(ctx) {
+        val colDisk = ui.settings.colDisk
+        val colNet = ui.settings.colNet
+        val cols = remember(ctx, colDisk, colNet) {
             listOf(
-                TableColumn(ctx.getString(R.string.col_priority), 150.dp) { ctx.getString(oomGroup(it.oomAdj).titleRes) },
-                TableColumn(ctx.getString(R.string.col_cpu), 80.dp, alignEnd = true, pill = { cpuPill(it.cpuPercent) }) { "%.1f %%".format(it.cpuPercent) },
-                TableColumn(ctx.getString(R.string.col_ram), 90.dp, alignEnd = true, pill = { ramPill(it.rssKb) }) { formatBytes(it.rssKb * 1024) },
-                TableColumn(ctx.getString(R.string.col_pid), 80.dp, alignEnd = true) { it.pid.toString() },
-                TableColumn(ctx.getString(R.string.col_oom_adj), 80.dp, alignEnd = true) { it.oomAdj.toString() },
+                "priority" to TableColumn(ctx.getString(R.string.col_priority), 150.dp) { ctx.getString(oomGroup(it.oomAdj).titleRes) },
+                "cpu" to TableColumn(ctx.getString(R.string.col_cpu), 80.dp, alignEnd = true, pill = { cpuPill(it.cpuPercent) }) { "%.1f %%".format(it.cpuPercent) },
+                "ram" to TableColumn(ctx.getString(R.string.col_ram), 90.dp, alignEnd = true, pill = { ramPill(it.rssKb) }) { formatBytes(it.rssKb * 1024) },
+            ) + extraColumns(ctx, colDisk, colNet) + listOf(
+                "pid" to TableColumn(ctx.getString(R.string.col_pid), 80.dp, alignEnd = true) { it.pid.toString() },
+                "oom" to TableColumn(ctx.getString(R.string.col_oom_adj), 80.dp, alignEnd = true) { it.oomAdj.toString() },
             )
         }
+        val columns = remember(cols) { cols.map { it.second } }
 
         var showVisible by rememberSaveable { mutableStateOf(false) }
         var showService by rememberSaveable { mutableStateOf(true) }
         var showCached by rememberSaveable { mutableStateOf(true) }
         var appsOnly by rememberSaveable { mutableStateOf(true) }
-        var sortIndex by rememberSaveable { mutableIntStateOf(2) }
+        var sortId by rememberSaveable { mutableStateOf("ram") }
         var sortDesc by rememberSaveable { mutableStateOf(true) }
+        val sortIndex = cols.indexOfFirst { it.first == sortId }
+        val activeId = if (sortId == "name") "name" else cols.getOrNull(sortIndex)?.first ?: "ram"
 
         val all = remember(ui.processes, ui.kills) { withKillGhosts(ui.processes, ui.kills) }
-        val rows = remember(all, showVisible, showService, showCached, appsOnly, sortIndex, sortDesc) {
-            val cmp = bgComparator(sortIndex).let { if (sortDesc) it.reversed() else it }
+        val rows = remember(all, showVisible, showService, showCached, appsOnly, activeId, sortDesc) {
+            val cmp = bgComparator(activeId).let { if (sortDesc) it.reversed() else it }
             all.asSequence()
                 .filter { !appsOnly || it.isApp }
                 .filter {
@@ -127,11 +136,12 @@ fun BackgroundScreen(ui: UiState, vm: MonitorViewModel, actions: ProcessActionSt
                 sortIndex = sortIndex,
                 sortDesc = sortDesc,
                 onSort = { i ->
-                    if (i == sortIndex) {
+                    val id = if (i < 0) "name" else cols.getOrNull(i)?.first ?: "ram"
+                    if (id == activeId) {
                         sortDesc = !sortDesc
                     } else {
-                        sortIndex = i
-                        sortDesc = i == 1 || i == 2
+                        sortId = id
+                        sortDesc = id in setOf("cpu", "ram", "read", "write", "down", "up")
                     }
                 },
                 onToggle = {},

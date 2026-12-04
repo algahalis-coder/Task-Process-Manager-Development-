@@ -72,6 +72,19 @@ fun withKillGhosts(list: List<ProcessInfo>, kills: Map<Int, KillMark>): List<Pro
 /** PID palsu untuk baris kelompok "Sistem" (negatif, supaya tidak bentrok dengan PID asli). */
 const val SYSTEM_GROUP_PID = -1000
 
+/** Jumlah kecepatan; -1 bila tak satu pun diketahui. */
+private fun sumBps(values: List<Long>): Long {
+    val known = values.filter { it >= 0L }
+    return if (known.isEmpty()) -1L else known.sum()
+}
+
+/** Baris aplikasi memakai jumlah baca/tulis disk dari semua prosesnya. */
+private fun withGroupIo(main: ProcessInfo, group: List<ProcessInfo>): ProcessInfo =
+    main.copy(
+        readBps = sumBps(group.map { it.readBps }),
+        writeBps = sumBps(group.map { it.writeBps }),
+    )
+
 /** Proses utama sebuah aplikasi: yang namanya sama dengan paket, atau PID terkecil. */
 private fun mainOf(group: List<ProcessInfo>): ProcessInfo =
     group.firstOrNull { it.name == it.pkg } ?: group.minByOrNull { it.pid }!!
@@ -92,7 +105,7 @@ fun buildAppTreeRows(list: List<ProcessInfo>, expanded: Set<Int>, systemLabel: S
         .forEach { (main, group) ->
             val others = group.filter { it.pid != main.pid }.sortedBy { it.pid }
             val open = main.pid in expanded
-            out.add(TreeRow(main, 0, others.isNotEmpty(), open))
+            out.add(TreeRow(withGroupIo(main, group), 0, others.isNotEmpty(), open))
             if (open) others.forEach { out.add(TreeRow(it, 1, false, false)) }
         }
 
@@ -110,6 +123,8 @@ fun buildAppTreeRows(list: List<ProcessInfo>, expanded: Set<Int>, systemLabel: S
             uid = -1,
             oomAdj = 0,
             arch = "-",
+            readBps = sumBps(system.map { it.readBps }),
+            writeBps = sumBps(system.map { it.writeBps }),
             pkg = null,
             label = null,
             customLabel = null,

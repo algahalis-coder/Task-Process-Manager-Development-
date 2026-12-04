@@ -156,11 +156,65 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------------------------------------------------------------- pemantauan
 
+    private var uidNetPrev: Map<Int, Pair<Long, Long>> = emptyMap()
+    private var uidNetTime = 0L
+
+    @Volatile
+    private var uidNetBps: Map<Int, Pair<Long, Long>> = emptyMap()
+    private var netTick = 0
+
+    private fun optionFlags(s: AppSettings): Int = if (s.colDisk) 1 else 0
+
+    /** Jumlah unduh/unggah per UID, dibaca jarang karena berat; hasilnya jadi kecepatan. */
+    private fun sampleUidNet() {
+        val raw = shizuku.sampleNet() ?: return
+        val now = SystemClock.elapsedRealtime()
+        val cur = HashMap<Int, Pair<Long, Long>>()
+        raw.lineSequence().forEach { line ->
+            val p = line.split('\t')
+            if (p.size >= 3) {
+                val uid = p[0].toIntOrNull()
+                val rx = p[1].toLongOrNull()
+                val tx = p[2].toLongOrNull()
+                if (uid != null && rx != null && tx != null) cur[uid] = rx to tx
+            }
+        }
+        val dt = (now - uidNetTime) / 1000f
+        if (uidNetTime > 0L && dt > 0f && cur.isNotEmpty()) {
+            val out = HashMap<Int, Pair<Long, Long>>()
+            for ((uid, v) in cur) {
+                val pv = uidNetPrev[uid] ?: continue
+                out[uid] = ((v.first - pv.first) / dt).toLong().coerceAtLeast(0L) to
+                    ((v.second - pv.second) / dt).toLong().coerceAtLeast(0L)
+            }
+            uidNetBps = out
+        }
+        uidNetPrev = cur
+        uidNetTime = now
+    }
+
+    fun setColDisk(on: Boolean) {
+        updateSettings { it.copy(colDisk = on) }
+        shizuku.setOptions(optionFlags(_state.value.settings))
+        sampler.reset()
+    }
+
+    fun setColNet(on: Boolean) {
+        updateSettings { it.copy(colNet = on) }
+        uidNetBps = emptyMap()
+        uidNetPrev = emptyMap()
+        uidNetTime = 0L
+    }
+
     /** Mulai memantau (dipanggil saat layar terlihat). */
     fun start() {
         if (job?.isActive == true) return
         sampler.reset()
         resetTotals()
+        uidNetPrev = emptyMap()
+        uidNetTime = 0L
+        uidNetBps = emptyMap()
+        shizuku.setOptions(optionFlags(_state.value.settings))
         job = viewModelScope.launch(Dispatchers.Default) {
             while (isActive) {
                 val s = collector.collect()
@@ -181,6 +235,9 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
                         }
                         Screens.DETAIL, Screens.BACKGROUND -> sampleProcessesOnce()
                         Screens.PERFORMANCE -> sampleTotals()
+                    }
+                    if (isProcessScreen(screen) && _state.value.settings.colNet) {
+                        if (netTick++ % 3 == 0) sampleUidNet()
                     }
                 }
                 delay(_state.value.settings.intervalMs)
@@ -218,7 +275,17 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun sampleProcessesOnce() {
         val raw = shizuku.sampleProcesses() ?: return
-        val list = sampler.parse(raw, resolver, _state.value.customLabels, selfPkg)
+        val parsed = sampler.parse(raw, resolver, _state.value.customLabels, selfPkg)
+        val netOn = _state.value.settings.colNet
+        val netNow = uidNetBps
+        val list = if (netOn && netNow.isNotEmpty()) {
+            parsed.map { p ->
+                val n = netNow[p.uid]
+                if (n != null) p.copy(netDownBps = n.first, netUpBps = n.second) else p
+            }
+        } else {
+            parsed
+        }
         _state.update { st ->
             var expanded = st.expanded
             var init = st.expandedInit

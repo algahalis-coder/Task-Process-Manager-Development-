@@ -84,8 +84,8 @@ fun UsageBar(ui: UiState, onGpuClick: () -> Unit) {
 
             UsageCard(
                 title = stringResource(R.string.card_disk),
-                value = "R " + (ui.diskReadBps?.let { formatSpeed(it) } ?: "-"),
-                detail = "W " + (ui.diskWriteBps?.let { formatSpeed(it) } ?: "-"),
+                value = stringResource(R.string.disk_read) + " " + (ui.diskReadBps?.let { formatSpeed(it) } ?: "-"),
+                detail = stringResource(R.string.disk_write) + " " + (ui.diskWriteBps?.let { formatSpeed(it) } ?: "-"),
                 progress = null,
             )
 

@@ -21,6 +21,10 @@ data class AppSettings(
     val lockTree: Boolean = true,
     val lockSystem: Boolean = true,
     val lockFolder: Boolean = true,
+    /** Kolom Baca/Tulis disk per proses. */
+    val colDisk: Boolean = true,
+    /** Kolom Unduh/Unggah per aplikasi (eksperimental, lebih berat). */
+    val colNet: Boolean = false,
 )
 
 class SettingsStore(context: Context) {
@@ -40,6 +44,8 @@ class SettingsStore(context: Context) {
         lockTree = prefs.getBoolean("lock_tree", true),
         lockSystem = prefs.getBoolean("lock_system", true),
         lockFolder = prefs.getBoolean("lock_folder", true),
+        colDisk = prefs.getBoolean("col_disk", true),
+        colNet = prefs.getBoolean("col_net", false),
     )
 
     fun save(s: AppSettings) {
@@ -56,6 +62,8 @@ class SettingsStore(context: Context) {
             .putBoolean("lock_tree", s.lockTree)
             .putBoolean("lock_system", s.lockSystem)
             .putBoolean("lock_folder", s.lockFolder)
+            .putBoolean("col_disk", s.colDisk)
+            .putBoolean("col_net", s.colNet)
             .apply()
     }
 }

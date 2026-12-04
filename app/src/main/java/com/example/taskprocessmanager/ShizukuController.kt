@@ -121,6 +121,7 @@ class ShizukuController(context: Context) {
                             ""
                         }
                     }
+                    setOptions(options)
                     _status.value = ShizukuStatus.READY
                 } else {
                     note("Mode cadangan gagal: keluaran tidak dikenal: ${probe.take(120)}")
@@ -136,17 +137,37 @@ class ShizukuController(context: Context) {
     @Volatile
     private var service: IUserService? = null
 
+    @Volatile
+    private var options = 0
+
+    /** Opsi pemantauan (bit 0 = disk per proses); dikirim ke layanan saat tersambung. */
+    fun setOptions(flags: Int) {
+        options = flags
+        try {
+            service?.setOptions(flags)
+        } catch (e: Exception) {
+            // layanan belum siap; dikirim ulang saat tersambung
+        }
+    }
+
+    fun sampleNet(): String? = try {
+        service?.sampleNet()
+    } catch (e: Exception) {
+        null
+    }
+
     val isReady: Boolean get() = service != null
 
     private val userServiceArgs: Shizuku.UserServiceArgs = Shizuku.UserServiceArgs(
         ComponentName(context.packageName, ShizukuUserService::class.java.name),
-    ).processNameSuffix("service").version(1)
+    ).processNameSuffix("service").version(2)
 
     private val connection: ServiceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
             if (binder != null && binder.pingBinder()) {
                 main.removeCallbacks(timeout)
                 service = IUserService.Stub.asInterface(binder)
+                setOptions(options)
                 note("Layanan tersambung")
                 _status.value = ShizukuStatus.READY
             } else {

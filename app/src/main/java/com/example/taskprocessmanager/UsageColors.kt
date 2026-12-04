@@ -43,3 +43,19 @@ fun ramPill(rssKb: Long): Pill? {
         else -> null
     }
 }
+
+/** Warna kecepatan disk atau jaringan (byte per detik); null = tidak diwarnai. */
+fun ioPill(bps: Long): Pill? {
+    val mb = bps / (1024.0 * 1024.0)
+    return when {
+        bps < 0L -> null
+        mb >= 50.0 -> DARK_RED
+        mb >= 10.0 -> RED
+        mb >= 1.0 -> YELLOW
+        bps >= 100L * 1024L -> DARK_BLUE
+        bps >= 10L * 1024L -> BLUE
+        else -> null
+    }
+}
+
+fun ioText(bps: Long): String = if (bps < 0L) "-" else formatSpeed(bps)

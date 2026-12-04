@@ -118,6 +118,17 @@
     <string name="shizuku_failed_title">Shizuku tidak menjawab</string>
     <string name="shizuku_failed_body">Shizuku berjalan dan izin sudah diberikan, tetapi layanannya tidak mulai tepat waktu. Mulai ulang Shizuku, lalu ketuk Coba lagi. Kalau tetap gagal, salin diagnosis di bawah dan kirim ke pengembang.</string>
     <string name="retry">Coba lagi</string>
+    <string name="disk_read">Baca</string>
+    <string name="disk_write">Tulis</string>
+    <string name="col_read">Baca</string>
+    <string name="col_write">Tulis</string>
+    <string name="col_net_down">Unduh</string>
+    <string name="col_net_up">Unggah</string>
+    <string name="set_columns">Kolom tambahan</string>
+    <string name="set_col_disk">Disk Baca / Tulis per proses</string>
+    <string name="set_col_net">Jaringan Unduh / Unggah per aplikasi (eksperimental, lebih berat)</string>
+    <string name="set_columns_note">Jaringan dihitung per aplikasi (UID), bukan per proses, dan dibaca setiap beberapa detik. Matikan kolom kalau HP terasa berat; datanya lalu tidak dibaca sama sekali.</string>
+    <string name="set_self_cpu">CPU aplikasi ini (semua prosesnya): %1$s %%</string>
     <string name="diag_title">Diagnosis</string>
     <string name="diag_copy">Salin</string>
     <string name="expand_all">Buka semua</string>

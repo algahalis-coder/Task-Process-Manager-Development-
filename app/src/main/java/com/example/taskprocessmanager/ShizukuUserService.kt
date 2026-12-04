@@ -14,7 +14,8 @@ import kotlin.system.exitProcess
  */
 class ShizukuUserService : IUserService.Stub() {
 
-    private val archCache = HashMap<String, String>()
+    @Volatile
+    private var ioEnabled = false
     private val uidCache = HashMap<String, Int>()
 
     override fun destroy() {
@@ -58,7 +59,6 @@ class ShizukuUserService : IUserService.Stub() {
                         -1
                     }
                 }
-                val arch = archCache.getOrPut(key) { detectArch(dir) }
 
                 val oom = try {
                     File(dir, "oom_score_adj").readText().trim().toIntOrNull() ?: 0
@@ -74,6 +74,22 @@ class ShizukuUserService : IUserService.Stub() {
                 if (name.isEmpty()) name = "[$comm]" // thread kernel / tanpa cmdline
                 name = name.replace('\t', ' ').replace('\n', ' ')
 
+                var ioRead = -1L
+                var ioWrite = -1L
+                if (ioEnabled) {
+                    try {
+                        File(dir, "io").forEachLine { l ->
+                            if (l.startsWith("read_bytes:")) {
+                                ioRead = l.substringAfter(':').trim().toLongOrNull() ?: -1L
+                            } else if (l.startsWith("write_bytes:")) {
+                                ioWrite = l.substringAfter(':').trim().toLongOrNull() ?: -1L
+                            }
+                        }
+                    } catch (e: Exception) {
+                        // tidak boleh dibaca
+                    }
+                }
+
                 sb.append(pid).append('\t')
                     .append(ppid).append('\t')
                     .append(state).append('\t')
@@ -83,14 +99,15 @@ class ShizukuUserService : IUserService.Stub() {
                     .append(start).append('\t')
                     .append(uid).append('\t')
                     .append(oom).append('\t')
-                    .append(arch).append('\t')
-                    .append(name).append('\n')
+                    .append('-').append('\t')
+                    .append(name).append('\t')
+                    .append(ioRead).append('\t')
+                    .append(ioWrite).append('\n')
             } catch (e: Exception) {
                 // proses sudah berakhir saat dibaca; lewati
             }
         }
 
-        archCache.keys.retainAll(seen)
         uidCache.keys.retainAll(seen)
         return sb.toString()
     }
@@ -308,28 +325,17 @@ class ShizukuUserService : IUserService.Stub() {
         ""
     }
 
-    /** Arsitektur dari header ELF file program proses (/proc/<pid>/exe). */
-    private fun detectArch(dir: File): String {
-        return try {
-            FileInputStream(File(dir, "exe")).use { s ->
-                val h = ByteArray(20)
-                val n = s.read(h)
-                if (n < 20 || h[0] != 0x7F.toByte() || h[1] != 'E'.code.toByte()) {
-                    "-"
-                } else {
-                    val machine = (h[18].toInt() and 0xFF) or ((h[19].toInt() and 0xFF) shl 8)
-                    when (machine) {
-                        40 -> "ARM"
-                        183 -> "ARM64"
-                        3 -> "x86"
-                        62 -> "x86_64"
-                        else -> "-"
-                    }
-                }
-            }
-        } catch (e: Exception) {
-            "-"
+    override fun setOptions(flags: Int) {
+        ioEnabled = (flags and 1) != 0
+    }
+
+    override fun sampleNet(): String {
+        runCommand(listOf("cmd", "netstats", "poll", "--no-persist"), 3000)
+        var out = NetStatsParser.parse(runCommand(listOf("dumpsys", "netstats", "--full"), 6000))
+        if (out.isEmpty()) {
+            out = NetStatsParser.parse(runCommand(listOf("dumpsys", "netstats", "detail"), 6000))
         }
+        return out
     }
 
     private companion object {

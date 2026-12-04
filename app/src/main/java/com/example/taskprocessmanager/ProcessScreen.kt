@@ -24,10 +24,13 @@ import androidx.compose.ui.unit.dp
 fun ProcessScreen(ui: UiState, vm: MonitorViewModel, actions: ProcessActionState) {
     ShizukuGate(ui.shizuku, vm) {
         val ctx = LocalContext.current
-        val columns = remember(ctx) {
+        val colDisk = ui.settings.colDisk
+        val colNet = ui.settings.colNet
+        val columns = remember(ctx, colDisk, colNet) {
             listOf(
                 TableColumn(ctx.getString(R.string.col_cpu), 80.dp, alignEnd = true, pill = { cpuPill(it.cpuPercent) }) { "%.1f %%".format(it.cpuPercent) },
                 TableColumn(ctx.getString(R.string.col_ram), 90.dp, alignEnd = true, pill = { ramPill(it.rssKb) }) { formatBytes(it.rssKb * 1024) },
+            ) + extraColumns(ctx, colDisk, colNet).map { it.second } + listOf(
                 TableColumn(ctx.getString(R.string.col_pid), 80.dp, alignEnd = true) { it.pid.toString() },
             )
         }

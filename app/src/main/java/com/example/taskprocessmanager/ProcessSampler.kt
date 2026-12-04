@@ -48,6 +48,15 @@ data class ProcessInfo(
     val customLabel: String?,
     /** True jika proses ini milik aplikasi ini sendiri (termasuk proses :service Shizuku). */
     val isSelf: Boolean = false,
+    /** Total byte baca/tulis disk sejak proses mulai; -1 jika tidak dibaca. */
+    val ioRead: Long = -1L,
+    val ioWrite: Long = -1L,
+    /** Kecepatan baca/tulis disk (byte/detik); -1 jika tidak diketahui. */
+    val readBps: Long = -1L,
+    val writeBps: Long = -1L,
+    /** Kecepatan unduh/unggah milik aplikasi (UID); -1 jika tidak diketahui. */
+    val netDownBps: Long = -1L,
+    val netUpBps: Long = -1L,
 ) {
     /** Baris kelompok buatan (mis. "Sistem") di Pohon Aplikasi, bukan proses sungguhan. */
     val isGroup: Boolean get() = pid < 0
@@ -107,11 +116,15 @@ class ProcessSampler {
     private var prevTicks: Map<Int, Long> = emptyMap()
 
     @Volatile
+    private var prevIo: Map<Int, Pair<Long, Long>> = emptyMap()
+
+    @Volatile
     private var prevTime = 0L
 
     /** Lupakan sampel sebelumnya (mis. setelah jeda lama) supaya CPU% tidak menyesatkan. */
     fun reset() {
         prevTicks = emptyMap()
+        prevIo = emptyMap()
         prevTime = 0L
     }
 
@@ -126,10 +139,11 @@ class ProcessSampler {
         val hasPrev = prevTime > 0L && dtSec > 0f
 
         val current = HashMap<Int, Long>()
+        val currentIo = HashMap<Int, Pair<Long, Long>>()
         val result = ArrayList<ProcessInfo>()
 
         raw.lineSequence().forEach { line ->
-            val p = line.split('\t', limit = 11)
+            val p = line.split('\t', limit = 13)
             if (p.size < 11) return@forEach
             val pid = p[0].toIntOrNull() ?: return@forEach
             val ticks = p[3].toLongOrNull() ?: return@forEach
@@ -143,6 +157,18 @@ class ProcessSampler {
             }
 
             val name = p[10]
+            val ioR = p.getOrNull(11)?.toLongOrNull() ?: -1L
+            val ioW = p.getOrNull(12)?.toLongOrNull() ?: -1L
+            var rBps = -1L
+            var wBps = -1L
+            if (ioR >= 0L && ioW >= 0L) {
+                currentIo[pid] = ioR to ioW
+                val pv = prevIo[pid]
+                if (hasPrev && pv != null) {
+                    rBps = ((ioR - pv.first) / dtSec).toLong().coerceAtLeast(0L)
+                    wBps = ((ioW - pv.second) / dtSec).toLong().coerceAtLeast(0L)
+                }
+            }
             val app = resolver.lookup(name)
             val key = app?.first ?: name
 
@@ -164,11 +190,16 @@ class ProcessSampler {
                     label = app?.second,
                     customLabel = customLabels[key],
                     isSelf = app?.first == selfPkg,
+                    ioRead = ioR,
+                    ioWrite = ioW,
+                    readBps = rBps,
+                    writeBps = wBps,
                 ),
             )
         }
 
         prevTicks = current
+        prevIo = currentIo
         prevTime = now
         return result
     }
