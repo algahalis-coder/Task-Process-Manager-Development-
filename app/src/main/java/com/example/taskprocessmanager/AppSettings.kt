@@ -27,6 +27,8 @@ data class AppSettings(
     val colNet: Boolean = false,
     /** Meteran level suara di tab Audio (butuh izin Rekam Audio). */
     val audioLevel: Boolean = false,
+    /** Layanan latar depan yang menjaga sambungan ke Shizuku. */
+    val keepAlive: Boolean = true,
 )
 
 class SettingsStore(context: Context) {
@@ -49,6 +51,7 @@ class SettingsStore(context: Context) {
         colDisk = prefs.getBoolean("col_disk", true),
         colNet = prefs.getBoolean("col_net", false),
         audioLevel = prefs.getBoolean("audio_level", false),
+        keepAlive = prefs.getBoolean("keep_alive", true),
     )
 
     fun save(s: AppSettings) {
@@ -68,6 +71,7 @@ class SettingsStore(context: Context) {
             .putBoolean("col_disk", s.colDisk)
             .putBoolean("col_net", s.colNet)
             .putBoolean("audio_level", s.audioLevel)
+            .putBoolean("keep_alive", s.keepAlive)
             .apply()
     }
 }

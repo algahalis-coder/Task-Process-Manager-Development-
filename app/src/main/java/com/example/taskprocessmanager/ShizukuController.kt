@@ -283,6 +283,26 @@ class ShizukuController(context: Context) {
         }
     }
 
+    /** Denyut jantung: pastikan layanan masih hidup, dan sambungkan ulang bila putus. Murah dan aman. */
+    fun heartbeat() {
+        val s = service
+        if (s != null) {
+            if (s is ShellBackend) return
+            val alive = try {
+                s.asBinder().pingBinder()
+            } catch (e: Exception) {
+                false
+            }
+            if (!alive) {
+                note("Denyut: layanan tidak menjawab, menyambung ulang")
+                service = null
+                main.post { refresh(force = true) }
+            }
+        } else if (_status.value == ShizukuStatus.NOT_RUNNING || _status.value == ShizukuStatus.NEED_PERMISSION) {
+            main.post { refresh() }
+        }
+    }
+
     fun requestPermission() {
         try {
             Shizuku.requestPermission(REQUEST_CODE)

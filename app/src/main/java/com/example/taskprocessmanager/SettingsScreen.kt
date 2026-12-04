@@ -107,6 +107,13 @@ fun SettingsScreen(ui: UiState, vm: MonitorViewModel, auth: AuthController) {
             audioDenied = !granted
             vm.setAudioLevel(granted)
         }
+        Header(stringResource(R.string.set_keepalive_title))
+        LockSwitch(R.string.set_keepalive, s.keepAlive) { on ->
+            vm.setKeepAlive(on)
+            if (on) KeepAliveService.start(context) else KeepAliveService.stop(context)
+        }
+        Text(stringResource(R.string.set_keepalive_note), style = MaterialTheme.typography.bodySmall)
+
         Header(stringResource(R.string.set_audio))
         LockSwitch(R.string.set_audio_level, s.audioLevel) { on ->
             if (!on) {

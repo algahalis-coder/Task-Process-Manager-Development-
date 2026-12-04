@@ -75,8 +75,21 @@ class MainActivity : ComponentActivity() {
         vm.start()
     }
 
+    private val notifPermission = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
+    ) { }
+
     override fun onResume() {
         super.onResume()
+        if (vm.state.value.settings.keepAlive) {
+            if (android.os.Build.VERSION.SDK_INT >= 33 &&
+                checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
+                android.content.pm.PackageManager.PERMISSION_GRANTED
+            ) {
+                notifPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+            }
+            KeepAliveService.start(this)
+        }
         // Juga dipanggil saat kembali dari layar izin atau aplikasi Shizuku.
         vm.refreshRecentApps()
         vm.refreshShizuku()

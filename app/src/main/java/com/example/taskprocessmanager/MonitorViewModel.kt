@@ -93,7 +93,7 @@ data class UiState(
 class MonitorViewModel(app: Application) : AndroidViewModel(app) {
 
     private val collector = StatsCollector(app)
-    private val shizuku = ShizukuController(app)
+    private val shizuku = ShizukuHub.acquire(app)
     val shizukuDiag = shizuku.diag
     private val sampler = ProcessSampler()
     private val logger = LogManager()
@@ -192,6 +192,8 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
         uidNetPrev = cur
         uidNetTime = now
     }
+
+    fun setKeepAlive(on: Boolean) = updateSettings { it.copy(keepAlive = on) }
 
     fun setAudioLevel(on: Boolean) = updateSettings { it.copy(audioLevel = on) }
 
@@ -832,7 +834,7 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
-        shizuku.close()
+        ShizukuHub.release()
         super.onCleared()
     }
 
