@@ -137,7 +137,7 @@ private fun loadDevices(ctx: Context): List<AudioDev> {
             val top = rates.last()
             parts.add(if (top % 1000 == 0) "${top / 1000} kHz" else "%.1f kHz".format(top / 1000f))
         }
-        val enc = d.encodings.mapNotNull { encodingName(it) }.distinct().take(2)
+        val enc = d.encodings.toList().mapNotNull { encodingName(it) }.distinct().take(2)
         if (enc.isNotEmpty()) parts.add(enc.joinToString(" / "))
         AudioDev(
             id = d.id,
