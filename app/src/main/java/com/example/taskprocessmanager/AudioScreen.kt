@@ -208,6 +208,55 @@ fun AudioScreen(ui: UiState, vm: MonitorViewModel) {
     var devices by remember { mutableStateOf<List<AudioDev>>(emptyList()) }
     var volumes by remember { mutableStateOf<List<Volume>>(emptyList()) }
     var players by remember { mutableStateOf<List<Pair<Int, Int?>>?>(null) }
+    var level by remember { mutableStateOf<Float?>(null) }
+
+    val levelOn = ui.settings.audioLevel &&
+        ctx.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
+    LaunchedEffect(levelOn) {
+        if (!levelOn) {
+            level = null
+            return@LaunchedEffect
+        }
+        var viz: android.media.audiofx.Visualizer? = null
+        try {
+            withContext(Dispatchers.Default) {
+                val v = android.media.audiofx.Visualizer(0)
+                viz = v
+                v.captureSize = android.media.audiofx.Visualizer.getCaptureSizeRange()[0]
+                v.enabled = true
+                val buf = ByteArray(v.captureSize)
+                var smooth = 0f
+                while (true) {
+                    val r = v.getWaveForm(buf)
+                    if (r == android.media.audiofx.Visualizer.SUCCESS) {
+                        var sum = 0.0
+                        for (b in buf) {
+                            val x = ((b.toInt() and 0xFF) - 128) / 128.0
+                            sum += x * x
+                        }
+                        val rms = Math.sqrt(sum / buf.size).toFloat()
+                        val target = Math.sqrt(rms.toDouble() * 3.0).toFloat().coerceIn(0f, 1f)
+                        smooth = if (target > smooth) target else smooth * 0.8f + target * 0.2f
+                        level = smooth
+                    } else {
+                        level = null
+                    }
+                    delay(70)
+                }
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            level = null
+        } finally {
+            try {
+                viz?.enabled = false
+                viz?.release()
+            } catch (e: Throwable) {
+                // abaikan
+            }
+        }
+    }
 
     DisposableEffect(ctx) {
         val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -258,7 +307,7 @@ fun AudioScreen(ui: UiState, vm: MonitorViewModel) {
         if (devices.isEmpty()) {
             item { Text(stringResource(R.string.audio_no_devices), style = MaterialTheme.typography.bodyMedium) }
         }
-        items(devices.size) { i -> DeviceCard(devices[i]) }
+        items(devices.size) { i -> DeviceCard(devices[i], level) }
 
         item {
             Text(
@@ -311,7 +360,7 @@ fun AudioScreen(ui: UiState, vm: MonitorViewModel) {
 }
 
 @Composable
-private fun DeviceCard(d: AudioDev) {
+private fun DeviceCard(d: AudioDev, level: Float?) {
     Card(Modifier.fillMaxWidth()) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.Top) {
             Image(painterResource(d.icon), contentDescription = null, modifier = Modifier.size(48.dp))
@@ -339,8 +388,25 @@ private fun DeviceCard(d: AudioDev) {
                 if (d.detail.isNotEmpty()) {
                     Text(d.detail, style = MaterialTheme.typography.bodySmall)
                 }
+                if (d.active && level != null) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 3.dp)) {
+                        Text(
+                            stringResource(R.string.audio_level_label),
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.weight(0.22f),
+                        )
+                        LevelMeter(level, Modifier.weight(0.78f))
+                    }
+                }
                 if (d.volMax > 0) {
-                    SegmentedBar(d.volNow, d.volMax, Modifier.fillMaxWidth().padding(vertical = 4.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 3.dp)) {
+                        Text(
+                            stringResource(R.string.audio_volume_label),
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.weight(0.22f),
+                        )
+                        SegmentedBar(d.volNow, d.volMax, Modifier.weight(0.78f))
+                    }
                 }
                 Text(
                     stringResource(
@@ -370,6 +436,24 @@ private fun SegmentedBar(now: Int, max: Int, modifier: Modifier = Modifier) {
                     .weight(1f)
                     .fillMaxHeight()
                     .background(if (i <= now) on else off, RoundedCornerShape(2.dp)),
+            )
+        }
+    }
+}
+
+/** Meteran level suara: garis tegak tipis yang menyala dari kiri sesuai kerasnya suara (0..1). */
+@Composable
+private fun LevelMeter(level: Float, modifier: Modifier = Modifier) {
+    val on = MaterialTheme.colorScheme.primary
+    val off = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.25f)
+    val n = 24
+    Row(modifier.height(18.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+        for (i in 0 until n) {
+            Box(
+                Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .background(if ((i + 1).toFloat() / n <= level) on else off, RoundedCornerShape(1.dp)),
             )
         }
     }

@@ -1,10 +1,18 @@
 package com.example.taskprocessmanager
 
+import android.Manifest
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -91,6 +99,28 @@ fun SettingsScreen(ui: UiState, vm: MonitorViewModel, auth: AuthController) {
         }
         Text(
             stringResource(if (s.treeMode == 0) R.string.tree_app_note else R.string.tree_real_note),
+            style = MaterialTheme.typography.bodySmall,
+        )
+
+        var audioDenied by remember { mutableStateOf(false) }
+        val micLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            audioDenied = !granted
+            vm.setAudioLevel(granted)
+        }
+        Header(stringResource(R.string.set_audio))
+        LockSwitch(R.string.set_audio_level, s.audioLevel) { on ->
+            if (!on) {
+                audioDenied = false
+                vm.setAudioLevel(false)
+            } else if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                audioDenied = false
+                vm.setAudioLevel(true)
+            } else {
+                micLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            }
+        }
+        Text(
+            stringResource(if (audioDenied) R.string.set_audio_denied else R.string.set_audio_note),
             style = MaterialTheme.typography.bodySmall,
         )
 

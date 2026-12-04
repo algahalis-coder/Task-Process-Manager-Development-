@@ -25,6 +25,8 @@ data class AppSettings(
     val colDisk: Boolean = true,
     /** Kolom Unduh/Unggah per aplikasi (eksperimental, lebih berat). */
     val colNet: Boolean = false,
+    /** Meteran level suara di tab Audio (butuh izin Rekam Audio). */
+    val audioLevel: Boolean = false,
 )
 
 class SettingsStore(context: Context) {
@@ -46,6 +48,7 @@ class SettingsStore(context: Context) {
         lockFolder = prefs.getBoolean("lock_folder", true),
         colDisk = prefs.getBoolean("col_disk", true),
         colNet = prefs.getBoolean("col_net", false),
+        audioLevel = prefs.getBoolean("audio_level", false),
     )
 
     fun save(s: AppSettings) {
@@ -64,6 +67,7 @@ class SettingsStore(context: Context) {
             .putBoolean("lock_folder", s.lockFolder)
             .putBoolean("col_disk", s.colDisk)
             .putBoolean("col_net", s.colNet)
+            .putBoolean("audio_level", s.audioLevel)
             .apply()
     }
 }

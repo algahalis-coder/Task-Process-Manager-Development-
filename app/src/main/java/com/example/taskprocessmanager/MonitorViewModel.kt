@@ -193,6 +193,8 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
         uidNetTime = now
     }
 
+    fun setAudioLevel(on: Boolean) = updateSettings { it.copy(audioLevel = on) }
+
     fun setColDisk(on: Boolean) {
         updateSettings { it.copy(colDisk = on) }
         shizuku.setOptions(optionFlags(_state.value.settings))

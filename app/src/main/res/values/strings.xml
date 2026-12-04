@@ -118,6 +118,12 @@
     <string name="shizuku_failed_title">Shizuku did not respond</string>
     <string name="shizuku_failed_body">Shizuku is running and permission is granted, but its service did not start in time. Restart Shizuku, then tap Retry. If it keeps failing, copy the diagnosis below and send it to the developer.</string>
     <string name="retry">Retry</string>
+    <string name="set_audio">Audio</string>
+    <string name="set_audio_level">Sound level meter on the Audio tab (needs Record Audio permission)</string>
+    <string name="set_audio_note">The app only reads how loud the output is. It does not record or save any sound. Off by default.</string>
+    <string name="set_audio_denied">Permission was denied, so the sound level meter stays off. You can allow it in the phone\'s app settings.</string>
+    <string name="audio_level_label">Level</string>
+    <string name="audio_volume_label">Volume</string>
     <string name="perf_tab_overview">Overview</string>
     <string name="perf_tab_audio">Audio</string>
     <string name="audio_devices_title">Output devices</string>
