@@ -75,7 +75,11 @@ private fun iconOf(type: Int): Int = when (type) {
 
 private fun defaultName(ctx: Context, type: Int): String = ctx.getString(
     when (type) {
-        2, 24 -> R.string.audio_name_speaker
+        2 -> R.string.audio_name_speaker
+        24 -> R.string.audio_name_speaker_safe
+        18 -> R.string.audio_name_telephony
+        21 -> R.string.audio_name_bus
+        25 -> R.string.audio_name_submix
         1 -> R.string.audio_name_earpiece
         4 -> R.string.audio_name_headphones
         3, 22 -> R.string.audio_name_headset
@@ -128,7 +132,12 @@ private fun loadDevices(ctx: Context): List<AudioDev> {
     val raw = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).toList()
     val active = activeIds(am, raw)
     return raw.map { d ->
-        val name = d.productName?.toString()?.trim().orEmpty().ifEmpty { defaultName(ctx, d.type) }
+        // Perangkat internal diberi nama menurut jenisnya; nama produknya hanya nama model HP.
+        val name = if (d.type in INTERNAL_TYPES) {
+            defaultName(ctx, d.type)
+        } else {
+            d.productName?.toString()?.trim().orEmpty().ifEmpty { defaultName(ctx, d.type) }
+        }
         val parts = ArrayList<String>()
         val ch = d.channelCounts.maxOrNull()
         if (ch != null && ch > 0) parts.add(ctx.getString(R.string.audio_channels, ch))

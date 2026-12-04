@@ -138,6 +138,10 @@
     <string name="audio_playing_none">No app is playing sound right now.</string>
     <string name="audio_name_speaker">Phone speaker</string>
     <string name="audio_name_earpiece">Earpiece</string>
+    <string name="audio_name_speaker_safe">Phone speaker (protected)</string>
+    <string name="audio_name_telephony">Call audio</string>
+    <string name="audio_name_bus">Internal audio bus</string>
+    <string name="audio_name_submix">Internal mix (recording)</string>
     <string name="audio_name_headphones">Wired headphones</string>
     <string name="audio_name_headset">Headset with mic</string>
     <string name="audio_name_bluetooth">Bluetooth device</string>

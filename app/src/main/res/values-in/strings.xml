@@ -138,6 +138,10 @@
     <string name="audio_playing_none">Tidak ada aplikasi yang sedang memutar suara.</string>
     <string name="audio_name_speaker">Speaker ponsel</string>
     <string name="audio_name_earpiece">Earpiece</string>
+    <string name="audio_name_speaker_safe">Speaker ponsel (terlindungi)</string>
+    <string name="audio_name_telephony">Suara panggilan</string>
+    <string name="audio_name_bus">Jalur audio internal</string>
+    <string name="audio_name_submix">Campuran internal (rekaman)</string>
     <string name="audio_name_headphones">Headphone berkabel</string>
     <string name="audio_name_headset">Headset bermic</string>
     <string name="audio_name_bluetooth">Perangkat Bluetooth</string>
