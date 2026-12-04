@@ -120,7 +120,7 @@
     <string name="retry">Coba lagi</string>
     <string name="set_audio">Audio</string>
     <string name="set_audio_level">Meteran level suara di tab Audio (butuh izin Rekam Audio)</string>
-    <string name="set_audio_note">Aplikasi hanya membaca seberapa keras suara keluaran. Tidak merekam dan tidak menyimpan suara apa pun. Mati secara bawaan.</string>
+    <string name="set_audio_note">Aplikasi hanya membaca seberapa keras suara keluaran (skala desibel, dikalikan volume media). Tidak merekam dan tidak menyimpan suara apa pun. Mati secara bawaan.</string>
     <string name="set_audio_denied">Izin ditolak, jadi meteran level suara tetap mati. Kamu bisa mengizinkannya di pengaturan aplikasi HP.</string>
     <string name="audio_level_label">Level</string>
     <string name="audio_volume_label">Volume</string>

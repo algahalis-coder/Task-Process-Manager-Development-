@@ -120,7 +120,7 @@
     <string name="retry">Retry</string>
     <string name="set_audio">Audio</string>
     <string name="set_audio_level">Sound level meter on the Audio tab (needs Record Audio permission)</string>
-    <string name="set_audio_note">The app only reads how loud the output is. It does not record or save any sound. Off by default.</string>
+    <string name="set_audio_note">The app only reads how loud the output is (on a decibel scale, scaled by the media volume). It does not record or save any sound. Off by default.</string>
     <string name="set_audio_denied">Permission was denied, so the sound level meter stays off. You can allow it in the phone\'s app settings.</string>
     <string name="audio_level_label">Level</string>
     <string name="audio_volume_label">Volume</string>

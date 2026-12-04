@@ -225,8 +225,15 @@ fun AudioScreen(ui: UiState, vm: MonitorViewModel) {
                 v.captureSize = android.media.audiofx.Visualizer.getCaptureSizeRange()[0]
                 v.enabled = true
                 val buf = ByteArray(v.captureSize)
+                val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
                 var smooth = 0f
+                var volFactor = 1f
+                var tickN = 0
                 while (true) {
+                    if (tickN++ % 8 == 0) {
+                        val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                        volFactor = if (max > 0) am.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / max else 1f
+                    }
                     val r = v.getWaveForm(buf)
                     if (r == android.media.audiofx.Visualizer.SUCCESS) {
                         var sum = 0.0
@@ -234,9 +241,11 @@ fun AudioScreen(ui: UiState, vm: MonitorViewModel) {
                             val x = ((b.toInt() and 0xFF) - 128) / 128.0
                             sum += x * x
                         }
-                        val rms = Math.sqrt(sum / buf.size).toFloat()
-                        val target = Math.sqrt(rms.toDouble() * 3.0).toFloat().coerceIn(0f, 1f)
-                        smooth = if (target > smooth) target else smooth * 0.8f + target * 0.2f
+                        val rms = Math.sqrt(sum / buf.size)
+                        // Skala desibel: kosong di -50 dB, penuh di 0 dB; lalu mengikuti volume media.
+                        val db = 20.0 * Math.log10(rms.coerceAtLeast(1e-4))
+                        val target = (((db + 50.0) / 50.0).coerceIn(0.0, 1.0).toFloat()) * volFactor
+                        smooth = if (target > smooth) target else (smooth - 0.04f).coerceAtLeast(target)
                         level = smooth
                     } else {
                         level = null
