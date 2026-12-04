@@ -8,6 +8,11 @@ import android.media.AudioManager
 import android.os.Build
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -49,6 +54,9 @@ private class AudioDev(
     val address: String,
     val detail: String,
     val active: Boolean,
+    /** Tingkat volume jalur yang dipakai perangkat ini; -1 bila bukan perangkat aktif. */
+    val volNow: Int = -1,
+    val volMax: Int = -1,
 )
 
 private class Volume(val labelRes: Int, val now: Int, val max: Int)
@@ -148,7 +156,11 @@ private fun loadDevices(ctx: Context): List<AudioDev> {
         }
         val enc = d.encodings.toList().mapNotNull { encodingName(it) }.distinct().take(2)
         if (enc.isNotEmpty()) parts.add(enc.joinToString(" / "))
+        val isActive = d.id in active
+        val stream = if (d.type == 1) AudioManager.STREAM_VOICE_CALL else AudioManager.STREAM_MUSIC
         AudioDev(
+            volNow = if (isActive) am.getStreamVolume(stream) else -1,
+            volMax = if (isActive) am.getStreamMaxVolume(stream) else -1,
             id = d.id,
             name = name,
             kind = kindOf(d.type),
@@ -265,15 +277,7 @@ fun AudioScreen(ui: UiState, vm: MonitorViewModel) {
                                 style = MaterialTheme.typography.bodyMedium,
                                 modifier = Modifier.weight(0.38f),
                             )
-                            LinearProgressIndicator(
-                                progress = { if (v.max > 0) v.now.toFloat() / v.max else 0f },
-                                modifier = Modifier.weight(0.42f).padding(horizontal = 8.dp),
-                            )
-                            Text(
-                                "${v.now}/${v.max}",
-                                style = MaterialTheme.typography.bodySmall,
-                                modifier = Modifier.weight(0.2f),
-                            )
+                            SegmentedBar(v.now, v.max, Modifier.weight(0.62f))
                         }
                     }
                 }
@@ -335,6 +339,9 @@ private fun DeviceCard(d: AudioDev) {
                 if (d.detail.isNotEmpty()) {
                     Text(d.detail, style = MaterialTheme.typography.bodySmall)
                 }
+                if (d.volMax > 0) {
+                    SegmentedBar(d.volNow, d.volMax, Modifier.fillMaxWidth().padding(vertical = 4.dp))
+                }
                 Text(
                     stringResource(
                         when (d.kind) {
@@ -347,6 +354,23 @@ private fun DeviceCard(d: AudioDev) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+        }
+    }
+}
+
+/** Bar bersegmen: satu garis per tingkat volume, yang terisi sesuai tingkat sekarang. Tanpa angka. */
+@Composable
+private fun SegmentedBar(now: Int, max: Int, modifier: Modifier = Modifier) {
+    val on = MaterialTheme.colorScheme.primary
+    val off = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.25f)
+    Row(modifier.height(16.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        for (i in 1..max.coerceAtLeast(1)) {
+            Box(
+                Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .background(if (i <= now) on else off, RoundedCornerShape(2.dp)),
+            )
         }
     }
 }
