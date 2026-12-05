@@ -9,6 +9,9 @@ import android.os.Build
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
@@ -57,6 +60,11 @@ private data class AudioDev(
     /** Tingkat volume jalur yang dipakai perangkat ini; -1 bila bukan perangkat aktif. */
     val volNow: Int = -1,
     val volMax: Int = -1,
+    // Bahan untuk jendela Properti
+    val typeName: String = "",
+    val channels: List<Int> = emptyList(),
+    val rates: List<Int> = emptyList(),
+    val formats: List<String> = emptyList(),
 )
 
 private class Volume(val labelRes: Int, val now: Int, val max: Int)
@@ -141,7 +149,7 @@ private fun loadDevices(ctx: Context): List<AudioDev> {
     val active = activeIds(am, raw)
     return raw.map { d ->
         // Perangkat internal diberi nama menurut jenisnya; nama produknya hanya nama model HP.
-        val name = if (d.type in INTERNAL_TYPES) {
+        val name = if (d.type in INTERNAL_TYPES || d.type == 3 || d.type == 4) {
             defaultName(ctx, d.type)
         } else {
             d.productName?.toString()?.trim().orEmpty().ifEmpty { defaultName(ctx, d.type) }
@@ -168,6 +176,10 @@ private fun loadDevices(ctx: Context): List<AudioDev> {
             address = try { d.address.orEmpty() } catch (e: Exception) { "" },
             detail = parts.joinToString(" · "),
             active = d.id in active,
+            typeName = defaultName(ctx, d.type),
+            channels = d.channelCounts.filter { it > 0 }.sorted(),
+            rates = rates,
+            formats = d.encodings.toList().mapNotNull { encodingName(it) }.distinct(),
         )
     }.sortedWith(compareByDescending<AudioDev> { it.active }.thenBy { it.name.lowercase() })
 }
@@ -209,6 +221,7 @@ fun AudioScreen(ui: UiState, vm: MonitorViewModel) {
     var volumes by remember { mutableStateOf<List<Volume>>(emptyList()) }
     var players by remember { mutableStateOf<List<Pair<Int, Int?>>?>(null) }
     var level by remember { mutableStateOf<Float?>(null) }
+    var selected by remember { mutableStateOf<AudioDev?>(null) }
 
     val levelOn = ui.settings.audioLevel &&
         ctx.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
@@ -305,6 +318,8 @@ fun AudioScreen(ui: UiState, vm: MonitorViewModel) {
         }
     }
 
+    selected?.let { PropertiesDialog(it) { selected = null } }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
@@ -316,7 +331,7 @@ fun AudioScreen(ui: UiState, vm: MonitorViewModel) {
         if (devices.isEmpty()) {
             item { Text(stringResource(R.string.audio_no_devices), style = MaterialTheme.typography.bodyMedium) }
         }
-        items(devices.size) { i -> DeviceCard(devices[i], level) }
+        items(devices.size) { i -> DeviceCard(devices[i], level) { selected = devices[i] } }
 
         item {
             Text(
@@ -369,8 +384,8 @@ fun AudioScreen(ui: UiState, vm: MonitorViewModel) {
 }
 
 @Composable
-private fun DeviceCard(d: AudioDev, level: Float?) {
-    Card(Modifier.fillMaxWidth()) {
+private fun DeviceCard(d: AudioDev, level: Float?, onClick: () -> Unit = {}) {
+    Card(Modifier.fillMaxWidth().clickable(onClick = onClick)) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.Top) {
             Image(painterResource(d.icon), contentDescription = null, modifier = Modifier.size(48.dp))
             Column(Modifier.weight(1f).padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -526,6 +541,10 @@ private fun loadInputs(ctx: Context): List<AudioDev> {
             address = try { d.address.orEmpty() } catch (e: Exception) { "" },
             detail = parts.joinToString(" · "),
             active = false,
+            typeName = inputName(ctx, d.type),
+            channels = d.channelCounts.filter { it > 0 }.sorted(),
+            rates = rates,
+            formats = d.encodings.toList().mapNotNull { encodingName(it) }.distinct(),
         )
     }.sortedBy { it.name.lowercase() }
 }
@@ -541,6 +560,7 @@ fun AudioInputScreen(ui: UiState, vm: MonitorViewModel) {
     var muted by remember { mutableStateOf(false) }
     var recorders by remember { mutableStateOf<List<Int>?>(null) }
     var inLevel by remember { mutableStateOf<Float?>(null) }
+    var selected by remember { mutableStateOf<AudioDev?>(null) }
     var routedId by remember { mutableIntStateOf(-1) }
 
     // Mikrofon harus ditutup saat aplikasi tidak terlihat (layar mati / pindah aplikasi).
@@ -670,6 +690,8 @@ fun AudioInputScreen(ui: UiState, vm: MonitorViewModel) {
         }
     }
 
+    selected?.let { PropertiesDialog(it) { selected = null } }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
@@ -689,7 +711,11 @@ fun AudioInputScreen(ui: UiState, vm: MonitorViewModel) {
         }
         items(devices.size) { i ->
             val d = devices[i]
-            if (levelOn && d.id == routedId) DeviceCard(d.copy(active = true), inLevel) else DeviceCard(d, null)
+            if (levelOn && d.id == routedId) {
+                DeviceCard(d.copy(active = true), inLevel) { selected = d }
+            } else {
+                DeviceCard(d, null) { selected = d }
+            }
         }
 
         val rec = recorders
@@ -712,4 +738,59 @@ fun AudioInputScreen(ui: UiState, vm: MonitorViewModel) {
             }
         }
     }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Properti perangkat
+// ---------------------------------------------------------------------------------------------
+
+private fun khz(r: Int): String = if (r % 1000 == 0) "${r / 1000} kHz" else "%.1f kHz".format(r / 1000f)
+
+@Composable
+private fun PropertiesDialog(d: AudioDev, onClose: () -> Unit) {
+    val unknown = stringResource(R.string.prop_unknown)
+    val channels = if (d.channels.isEmpty()) {
+        unknown
+    } else {
+        d.channels.joinToString(", ") { c ->
+            when (c) {
+                1 -> stringResource(R.string.prop_mono)
+                2 -> stringResource(R.string.prop_stereo)
+                else -> "$c"
+            }
+        }
+    }
+    val address = when {
+        d.kind != Kind.BLUETOOTH -> stringResource(R.string.prop_not_wireless)
+        d.address.isNotEmpty() -> d.address
+        else -> unknown
+    }
+    val rows = listOf(
+        R.string.prop_name to d.name,
+        R.string.prop_type to d.typeName.ifEmpty { unknown },
+        R.string.prop_address to address,
+        R.string.prop_channels to channels,
+        R.string.prop_rates to (if (d.rates.isEmpty()) unknown else d.rates.joinToString(", ") { khz(it) }),
+        R.string.prop_formats to (if (d.formats.isEmpty()) unknown else d.formats.joinToString(", ")),
+        R.string.prop_kind to stringResource(if (d.kind == Kind.INTERNAL) R.string.prop_internal else R.string.prop_external),
+    )
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(stringResource(R.string.prop_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                rows.forEach { (label, value) ->
+                    Column {
+                        Text(
+                            stringResource(label),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(value, style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onClose) { Text(stringResource(R.string.prop_close)) } },
+    )
 }
