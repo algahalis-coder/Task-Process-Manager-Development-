@@ -40,4 +40,7 @@ interface IUserService {
 
     // Baris "AudioPlaybackConfiguration" dari `dumpsys audio` (pemutar suara aktif).
     String audioPlayers() = 11;
+
+    // Baris pencatat suara aktif dari `dumpsys audio` (aplikasi yang memakai mikrofon).
+    String audioRecorders() = 12;
 }

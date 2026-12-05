@@ -467,3 +467,161 @@ private fun LevelMeter(level: Float, modifier: Modifier = Modifier) {
         }
     }
 }
+
+// ---------------------------------------------------------------------------------------------
+// Audio Masukan
+// ---------------------------------------------------------------------------------------------
+
+private val INPUT_INTERNAL_TYPES = setOf(14, 15, 16, 17, 18, 21, 25, 28)
+
+private fun inputKind(type: Int) = when {
+    type in BT_TYPES -> Kind.BLUETOOTH
+    type in INPUT_INTERNAL_TYPES -> Kind.INTERNAL
+    else -> Kind.EXTERNAL
+}
+
+@DrawableRes
+private fun inputIcon(type: Int): Int = when (type) {
+    15 -> R.drawable.ic_audio_mic
+    3, 22 -> R.drawable.ic_audio_headset
+    7, 8, 23, 26, 27, 30 -> R.drawable.ic_audio_mic_bt
+    11, 12, 13, 5, 6, 19 -> R.drawable.ic_audio_mic_usb
+    else -> R.drawable.ic_audio_unknown
+}
+
+private fun inputName(ctx: Context, type: Int): String = ctx.getString(
+    when (type) {
+        15 -> R.string.audio_name_mic
+        3, 22 -> R.string.audio_name_mic_headset
+        7, 8, 23, 26, 27, 30 -> R.string.audio_name_mic_bt
+        11, 12, 13, 5, 6, 19 -> R.string.audio_name_mic_usb
+        else -> R.string.audio_name_unknown
+    },
+)
+
+private fun loadInputs(ctx: Context): List<AudioDev> {
+    val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    return am.getDevices(AudioManager.GET_DEVICES_INPUTS).map { d ->
+        // Nama produk perangkat bawaan atau berkabel hanya nama model HP atau kode sistem.
+        val name = if (d.type in INPUT_INTERNAL_TYPES || d.type == 3 || d.type == 4) {
+            inputName(ctx, d.type)
+        } else {
+            d.productName?.toString()?.trim().orEmpty().ifEmpty { inputName(ctx, d.type) }
+        }
+        val parts = ArrayList<String>()
+        val ch = d.channelCounts.maxOrNull()
+        if (ch != null && ch > 0) parts.add(ctx.getString(R.string.audio_channels, ch))
+        val rates = d.sampleRates.filter { it > 0 }.sorted()
+        if (rates.isNotEmpty()) {
+            val top = rates.last()
+            parts.add(if (top % 1000 == 0) "${top / 1000} kHz" else "%.1f kHz".format(top / 1000f))
+        }
+        val enc = d.encodings.toList().mapNotNull { encodingName(it) }.distinct().take(2)
+        if (enc.isNotEmpty()) parts.add(enc.joinToString(" / "))
+        AudioDev(
+            id = d.id,
+            name = name,
+            kind = inputKind(d.type),
+            icon = inputIcon(d.type),
+            address = try { d.address.orEmpty() } catch (e: Exception) { "" },
+            detail = parts.joinToString(" · "),
+            active = false,
+        )
+    }.sortedBy { it.name.lowercase() }
+}
+
+private val REC_PID = Regex("u/pid:\\d+/(\\d+)|\\bpid[:=](\\d+)")
+
+/** Tab Audio Masukan: hanya melihat perangkat masukan, status mikrofon, dan yang sedang merekam. */
+@Composable
+fun AudioInputScreen(ui: UiState, vm: MonitorViewModel) {
+    val ctx = LocalContext.current
+    var tick by remember { mutableIntStateOf(0) }
+    var devices by remember { mutableStateOf<List<AudioDev>>(emptyList()) }
+    var muted by remember { mutableStateOf(false) }
+    var recorders by remember { mutableStateOf<List<Int>?>(null) }
+
+    DisposableEffect(ctx) {
+        val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val cb = object : AudioDeviceCallback() {
+            override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) {
+                tick++
+            }
+
+            override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) {
+                tick++
+            }
+        }
+        am.registerAudioDeviceCallback(cb, null)
+        onDispose { am.unregisterAudioDeviceCallback(cb) }
+    }
+    LaunchedEffect(tick) {
+        devices = withContext(Dispatchers.Default) { loadInputs(ctx) }
+    }
+    LaunchedEffect(Unit) {
+        val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        while (true) {
+            muted = am.isMicrophoneMute
+            delay(2000)
+        }
+    }
+    val ready = ui.shizuku == ShizukuStatus.READY
+    LaunchedEffect(ready) {
+        if (!ready) {
+            recorders = null
+            return@LaunchedEffect
+        }
+        while (true) {
+            val raw = withContext(Dispatchers.IO) { vm.audioRecordersRaw() }
+            recorders = if (raw == null) {
+                null
+            } else {
+                raw.lineSequence().mapNotNull { l ->
+                    val m = REC_PID.find(l) ?: return@mapNotNull null
+                    (m.groupValues[1].ifEmpty { m.groupValues[2] }).toIntOrNull()
+                }.distinct().toList()
+            }
+            delay(3000)
+        }
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item {
+            Text(
+                stringResource(if (muted) R.string.audio_mic_muted else R.string.audio_mic_on),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+        item {
+            Text(stringResource(R.string.audio_in_devices_title), style = MaterialTheme.typography.titleMedium)
+        }
+        if (devices.isEmpty()) {
+            item { Text(stringResource(R.string.audio_no_inputs), style = MaterialTheme.typography.bodyMedium) }
+        }
+        items(devices.size) { i -> DeviceCard(devices[i], null) }
+
+        val rec = recorders
+        if (ready && rec != null) {
+            item {
+                Text(
+                    stringResource(R.string.audio_recording_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            }
+            if (rec.isEmpty()) {
+                item { Text(stringResource(R.string.audio_recording_none), style = MaterialTheme.typography.bodyMedium) }
+            } else {
+                items(rec.size) { i ->
+                    val pid = rec[i]
+                    val who = ui.processes.firstOrNull { it.pid == pid }?.displayName ?: "PID $pid"
+                    Text(who, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        }
+    }
+}

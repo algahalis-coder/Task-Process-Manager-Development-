@@ -133,6 +133,11 @@ class ShellBackend(private val run: (script: String, timeoutMs: Long) -> String)
         return sb.toString()
     }
 
+    override fun audioRecorders(): String =
+        run("dumpsys audio 2>/dev/null", 6000).lineSequence()
+            .filter { it.contains("AudioRecordingConfiguration") }
+            .joinToString("\n")
+
     override fun audioPlayers(): String =
         run("dumpsys audio 2>/dev/null", 6000).lineSequence()
             .filter { it.contains("AudioPlaybackConfiguration") }

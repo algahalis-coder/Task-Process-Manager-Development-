@@ -13,8 +13,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -28,20 +33,74 @@ import androidx.compose.ui.unit.dp
 import java.text.DateFormat
 import java.util.Date
 
-/** Halaman Performance Phone: tab Ringkasan (kinerja seluruh HP) dan tab Audio. */
+/**
+ * Halaman Performa HP: Kinerja (ringkasan), dan menu Lainnya berisi Audio Keluaran,
+ * Audio Masukan, serta Tentang Ponsel.
+ */
 @Composable
 fun PerformanceScreen(ui: UiState, vm: MonitorViewModel) {
-    var tab by rememberSaveable { mutableIntStateOf(0) }
+    // 0 Kinerja, 1 Audio Keluaran, 2 Audio Masukan, 3 Tentang Ponsel
+    var page by rememberSaveable { mutableIntStateOf(0) }
+    var menu by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
-        TabRow(selectedTabIndex = tab) {
-            Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text(stringResource(R.string.perf_tab_overview)) })
-            Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text(stringResource(R.string.perf_tab_audio)) })
+        Row(
+            Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            FilterChip(
+                selected = page == 0,
+                onClick = { page = 0 },
+                label = { Text(stringResource(R.string.perf_kinerja)) },
+            )
+            Box {
+                FilterChip(
+                    selected = page != 0,
+                    onClick = { menu = true },
+                    label = { Text(stringResource(R.string.perf_more) + " ▾") },
+                )
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    Text(
+                        stringResource(R.string.audio_io_title),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                    )
+                    DropdownMenuItem(
+                        text = { Text("   " + stringResource(R.string.audio_out)) },
+                        onClick = { page = 1; menu = false },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("   " + stringResource(R.string.audio_in)) },
+                        onClick = { page = 2; menu = false },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.about_title)) },
+                        onClick = { page = 3; menu = false },
+                    )
+                }
+            }
         }
-        if (tab == 0) PerformanceOverview(ui) else AudioScreen(ui, vm)
+        if (page != 0) {
+            Text(
+                when (page) {
+                    1 -> stringResource(R.string.audio_io_title) + " › " + stringResource(R.string.audio_out)
+                    2 -> stringResource(R.string.audio_io_title) + " › " + stringResource(R.string.audio_in)
+                    else -> stringResource(R.string.about_title)
+                },
+                style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
+        }
+        when (page) {
+            0 -> PerformanceOverview(ui)
+            1 -> AudioScreen(ui, vm)
+            2 -> AudioInputScreen(ui, vm)
+            else -> AboutPhoneScreen()
+        }
     }
 }
 
-/** Isi tab Ringkasan. Tidak butuh Shizuku. */
+/** Isi Kinerja. Tidak butuh Shizuku. */
 @Composable
 private fun PerformanceOverview(ui: UiState) {
     val context = LocalContext.current

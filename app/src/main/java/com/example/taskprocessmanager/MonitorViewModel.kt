@@ -808,6 +808,8 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
     /** Baris pemutar suara aktif dari `dumpsys audio`, atau null jika Shizuku belum siap. */
     fun audioPlayersRaw(): String? = shizuku.audioPlayers()
 
+    fun audioRecordersRaw(): String? = shizuku.audioRecorders()
+
     fun refreshShizuku(force: Boolean = false) = shizuku.refresh(force)
 
     fun requestShizukuPermission() = shizuku.requestPermission()

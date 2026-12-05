@@ -325,6 +325,11 @@ class ShizukuUserService : IUserService.Stub() {
         ""
     }
 
+    override fun audioRecorders(): String {
+        val out = runCommand(listOf("dumpsys", "audio"), 5000)
+        return out.lineSequence().filter { it.contains("AudioRecordingConfiguration") }.joinToString("\n")
+    }
+
     override fun audioPlayers(): String {
         val out = runCommand(listOf("dumpsys", "audio"), 5000)
         return out.lineSequence().filter { it.contains("AudioPlaybackConfiguration") }.joinToString("\n")
