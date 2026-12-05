@@ -160,7 +160,7 @@
     <string name="set_keepalive">Jaga sambungan Shizuku tetap hidup (menampilkan notifikasi)</string>
     <string name="set_keepalive_note">Layanan ringan yang hanya menjaga sambungan dan memberi tahu bila Shizuku berhenti. Tidak membaca proses dan tidak mengubah apa pun. Tombol Berhenti di notifikasi mematikannya sampai aplikasi dibuka lagi.</string>
     <string name="set_audio">Audio</string>
-    <string name="set_audio_level">Meteran level suara di tab Audio (butuh izin Rekam Audio)</string>
+    <string name="set_audio_level">Meteran level suara di tab Audio, keluaran dan masukan (butuh izin Rekam Audio; masukan membuka mikrofon selama layar tampil)</string>
     <string name="set_audio_note">Aplikasi hanya membaca seberapa keras suara keluaran (skala desibel, dikalikan volume media). Tidak merekam dan tidak menyimpan suara apa pun. Mati secara bawaan.</string>
     <string name="set_audio_denied">Izin ditolak, jadi meteran level suara tetap mati. Kamu bisa mengizinkannya di pengaturan aplikasi HP.</string>
     <string name="audio_level_label">Level</string>

@@ -160,7 +160,7 @@
     <string name="set_keepalive">Keep the Shizuku connection alive (shows a notification)</string>
     <string name="set_keepalive_note">A light service that only keeps the connection and warns if Shizuku stops. It does not read processes or change anything. Use Stop in the notification to turn it off until the app is opened again.</string>
     <string name="set_audio">Audio</string>
-    <string name="set_audio_level">Sound level meter on the Audio tab (needs Record Audio permission)</string>
+    <string name="set_audio_level">Sound level meter on the Audio tabs, output and input (needs Record Audio permission; input opens the microphone while the screen is shown)</string>
     <string name="set_audio_note">The app only reads how loud the output is (on a decibel scale, scaled by the media volume). It does not record or save any sound. Off by default.</string>
     <string name="set_audio_denied">Permission was denied, so the sound level meter stays off. You can allow it in the phone\'s app settings.</string>
     <string name="audio_level_label">Level</string>

@@ -46,7 +46,7 @@ import kotlinx.coroutines.withContext
 
 private enum class Kind { INTERNAL, EXTERNAL, BLUETOOTH }
 
-private class AudioDev(
+private data class AudioDev(
     val id: Int,
     val name: String,
     val kind: Kind,
@@ -540,6 +540,91 @@ fun AudioInputScreen(ui: UiState, vm: MonitorViewModel) {
     var devices by remember { mutableStateOf<List<AudioDev>>(emptyList()) }
     var muted by remember { mutableStateOf(false) }
     var recorders by remember { mutableStateOf<List<Int>?>(null) }
+    var inLevel by remember { mutableStateOf<Float?>(null) }
+    var routedId by remember { mutableIntStateOf(-1) }
+
+    // Mikrofon harus ditutup saat aplikasi tidak terlihat (layar mati / pindah aplikasi).
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    var resumed by remember { mutableStateOf(true) }
+    DisposableEffect(owner) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) resumed = true
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_PAUSE) resumed = false
+        }
+        owner.lifecycle.addObserver(obs)
+        onDispose { owner.lifecycle.removeObserver(obs) }
+    }
+    val levelOn = resumed && ui.settings.audioLevel &&
+        ctx.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
+    // Membuka mikrofon hanya saat halaman ini tampil dan saklar level suara menyala.
+    LaunchedEffect(levelOn) {
+        if (!levelOn) {
+            inLevel = null
+            routedId = -1
+            return@LaunchedEffect
+        }
+        var rec: android.media.AudioRecord? = null
+        try {
+            withContext(Dispatchers.Default) {
+                val rate = 16000
+                val minBuf = android.media.AudioRecord.getMinBufferSize(
+                    rate, android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT,
+                )
+                @Suppress("MissingPermission")
+                val r = android.media.AudioRecord(
+                    android.media.MediaRecorder.AudioSource.MIC, rate,
+                    android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT,
+                    maxOf(minBuf, 4096),
+                )
+                rec = r
+                if (r.state != android.media.AudioRecord.STATE_INITIALIZED) {
+                    inLevel = null
+                    return@withContext
+                }
+                r.startRecording()
+                val buf = ShortArray(1024)
+                var smooth = 0f
+                var n = 0
+                while (true) {
+                    val got = r.read(buf, 0, buf.size)
+                    if (got > 0) {
+                        var sum = 0.0
+                        for (i in 0 until got) {
+                            val x = buf[i] / 32768.0
+                            sum += x * x
+                        }
+                        val rms = Math.sqrt(sum / got)
+                        // Skala desibel: kosong di -60 dB, penuh di -10 dB (suara bicara jarang mendekati 0 dB).
+                        val db = 20.0 * Math.log10(rms.coerceAtLeast(1e-5))
+                        val target = ((db + 60.0) / 50.0).coerceIn(0.0, 1.0).toFloat()
+                        smooth = if (target > smooth) target else (smooth - 0.05f).coerceAtLeast(target)
+                        inLevel = smooth
+                    } else if (got < 0) {
+                        inLevel = null
+                        delay(200)
+                    }
+                    if (n++ % 10 == 0) routedId = r.routedDevice?.id ?: -1
+                }
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            inLevel = null
+        } finally {
+            try {
+                rec?.stop()
+            } catch (e: Throwable) {
+                // abaikan
+            }
+            try {
+                rec?.release()
+            } catch (e: Throwable) {
+                // abaikan
+            }
+            inLevel = null
+            routedId = -1
+        }
+    }
 
     DisposableEffect(ctx) {
         val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -602,7 +687,10 @@ fun AudioInputScreen(ui: UiState, vm: MonitorViewModel) {
         if (devices.isEmpty()) {
             item { Text(stringResource(R.string.audio_no_inputs), style = MaterialTheme.typography.bodyMedium) }
         }
-        items(devices.size) { i -> DeviceCard(devices[i], null) }
+        items(devices.size) { i ->
+            val d = devices[i]
+            if (levelOn && d.id == routedId) DeviceCard(d.copy(active = true), inLevel) else DeviceCard(d, null)
+        }
 
         val rec = recorders
         if (ready && rec != null) {
