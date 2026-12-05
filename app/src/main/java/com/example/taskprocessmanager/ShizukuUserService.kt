@@ -335,7 +335,7 @@ class ShizukuUserService : IUserService.Stub() {
                 continue
             }
             val out = runCommand(listOf("pm", if (enable) "enable" else "disable", "--user", "0", c), 8000)
-            if (out.contains("new state:")) ok++ else fails.append("\n").append(c).append(": ").append(out.trim().take(120))
+            if (!out.contains("Exception") && !out.contains("Error") && !out.contains("Unknown") && !out.contains("not found")) ok++ else fails.append("\n").append(c).append(": ").append(out.trim().take(120))
         }
         return "$ok/${list.size}$fails"
     }

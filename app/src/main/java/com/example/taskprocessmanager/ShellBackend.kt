@@ -143,7 +143,7 @@ class ShellBackend(private val run: (script: String, timeoutMs: Long) -> String)
                 continue
             }
             val (out, _) = cmdRc(listOf("pm", if (enable) "enable" else "disable", "--user", "0", c))
-            if (out.contains("new state:")) ok++ else fails.append("\n").append(c).append(": ").append(out.take(120))
+            if (!out.contains("Exception") && !out.contains("Error") && !out.contains("Unknown") && !out.contains("not found")) ok++ else fails.append("\n").append(c).append(": ").append(out.take(120))
         }
         return "$ok/${list.size}$fails"
     }

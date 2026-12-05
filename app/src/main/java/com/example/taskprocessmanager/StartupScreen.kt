@@ -128,7 +128,8 @@ fun StartupScreen(ui: UiState, vm: MonitorViewModel) {
             message = when {
                 raw == null -> ctx.getString(R.string.startup_no_service)
                 okN == total && total > 0 -> ctx.getString(R.string.startup_done, okN)
-                else -> ctx.getString(R.string.startup_partial, okN, total)
+                else -> ctx.getString(R.string.startup_partial, okN, total) +
+                    (raw.lineSequence().drop(1).firstOrNull()?.let { "\n" + it.substringAfterLast('/').take(160) } ?: "")
             }
             tick++
         }
