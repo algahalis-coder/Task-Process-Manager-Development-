@@ -43,8 +43,4 @@ interface IUserService {
 
     // Baris pencatat suara aktif dari `dumpsys audio` (aplikasi yang memakai mikrofon).
     String audioRecorders() = 12;
-
-    // Aktifkan/nonaktifkan komponen (receiver) lewat `pm enable|disable --user 0`.
-    // components = "paket/kelas" dipisah koma. Hasil: baris pertama "berhasil/total", lalu yang gagal.
-    String setComponents(String components, boolean enable) = 13;
 }

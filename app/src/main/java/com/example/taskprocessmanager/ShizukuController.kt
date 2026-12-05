@@ -150,13 +150,6 @@ class ShizukuController(context: Context) {
         }
     }
 
-    /** "berhasil/total" lalu yang gagal; null jika layanan tidak tersedia. */
-    fun setComponents(components: String, enable: Boolean): String? = try {
-        service?.setComponents(components, enable)
-    } catch (e: Exception) {
-        null
-    }
-
     fun audioRecorders(): String? = try {
         service?.audioRecorders()
     } catch (e: Exception) {
@@ -179,7 +172,7 @@ class ShizukuController(context: Context) {
 
     private val userServiceArgs: Shizuku.UserServiceArgs = Shizuku.UserServiceArgs(
         ComponentName(context.packageName, ShizukuUserService::class.java.name),
-    ).processNameSuffix("service").version(5)
+    ).processNameSuffix("service").version(6)
 
     private val connection: ServiceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {

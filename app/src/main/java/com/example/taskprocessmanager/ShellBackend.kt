@@ -133,21 +133,6 @@ class ShellBackend(private val run: (script: String, timeoutMs: Long) -> String)
         return sb.toString()
     }
 
-    override fun setComponents(components: String, enable: Boolean): String {
-        val list = components.split(',').map { it.trim() }.filter { it.isNotEmpty() }
-        var ok = 0
-        val fails = StringBuilder()
-        for (c in list) {
-            if (!COMPONENT_REGEX.matches(c)) {
-                fails.append("\n").append(c).append(": tidak valid")
-                continue
-            }
-            val (out, _) = cmdRc(listOf("pm", if (enable) "enable" else "disable", "--user", "0", c))
-            if (!out.contains("Exception") && !out.contains("Error") && !out.contains("Unknown") && !out.contains("not found")) ok++ else fails.append("\n").append(c).append(": ").append(out.take(120))
-        }
-        return "$ok/${list.size}$fails"
-    }
-
     override fun audioRecorders(): String =
         run("dumpsys audio 2>/dev/null", 6000).lineSequence()
             .filter { it.contains("AudioRecordingConfiguration") }
@@ -312,7 +297,6 @@ class ShellBackend(private val run: (script: String, timeoutMs: Long) -> String)
 
     private companion object {
         val PKG_REGEX = Regex("[A-Za-z0-9_.]+")
-        val COMPONENT_REGEX = Regex("[A-Za-z0-9_.]+/[A-Za-z0-9_.$]+")
         val PATH_REGEX = Regex("[A-Za-z0-9_/.\\-]+")
         val WS = Regex("\\s+")
         val IO_REGEX = Regex("/proc/(\\d+)/io:(read|write)_bytes:\\s*(\\d+)")

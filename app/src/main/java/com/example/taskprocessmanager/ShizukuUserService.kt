@@ -325,21 +325,6 @@ class ShizukuUserService : IUserService.Stub() {
         ""
     }
 
-    override fun setComponents(components: String, enable: Boolean): String {
-        val list = components.split(',').map { it.trim() }.filter { it.isNotEmpty() }
-        var ok = 0
-        val fails = StringBuilder()
-        for (c in list) {
-            if (!COMPONENT_REGEX.matches(c)) {
-                fails.append("\n").append(c).append(": tidak valid")
-                continue
-            }
-            val out = runCommand(listOf("pm", if (enable) "enable" else "disable", "--user", "0", c), 8000)
-            if (!out.contains("Exception") && !out.contains("Error") && !out.contains("Unknown") && !out.contains("not found")) ok++ else fails.append("\n").append(c).append(": ").append(out.trim().take(120))
-        }
-        return "$ok/${list.size}$fails"
-    }
-
     override fun audioRecorders(): String {
         val out = runCommand(listOf("dumpsys", "audio"), 5000)
         return out.lineSequence().filter { it.contains("AudioRecordingConfiguration") }.joinToString("\n")
@@ -365,7 +350,6 @@ class ShizukuUserService : IUserService.Stub() {
 
     private companion object {
         val PKG_REGEX = Regex("[A-Za-z0-9_.]+")
-        val COMPONENT_REGEX = Regex("[A-Za-z0-9_.]+/[A-Za-z0-9_.$]+")
         val SERVICE_REGEX = Regex("ServiceRecord\\{\\S+ u\\d+ ([^\\s}]+)")
         val PID_REGEX = Regex("ProcessRecord\\{\\S+ (\\d+):")
         val GPU_PROC_REGEX = Regex("Proc\\s+(\\d+)\\s+total:\\s*(\\d+)")
