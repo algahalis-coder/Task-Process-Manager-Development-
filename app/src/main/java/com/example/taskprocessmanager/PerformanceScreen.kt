@@ -39,7 +39,7 @@ import java.util.Date
  */
 @Composable
 fun PerformanceScreen(ui: UiState, vm: MonitorViewModel) {
-    // 0 Kinerja, 1 Audio Keluaran, 2 Audio Masukan, 3 Tentang Ponsel
+    // 0 Kinerja, 1 Audio Keluaran, 2 Audio Masukan, 3 Tentang Ponsel, 4 Aplikasi Startup
     var page by rememberSaveable { mutableIntStateOf(0) }
     var menu by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
@@ -74,6 +74,10 @@ fun PerformanceScreen(ui: UiState, vm: MonitorViewModel) {
                         onClick = { page = 2; menu = false },
                     )
                     DropdownMenuItem(
+                        text = { Text(stringResource(R.string.startup_title)) },
+                        onClick = { page = 4; menu = false },
+                    )
+                    DropdownMenuItem(
                         text = { Text(stringResource(R.string.about_title)) },
                         onClick = { page = 3; menu = false },
                     )
@@ -85,6 +89,7 @@ fun PerformanceScreen(ui: UiState, vm: MonitorViewModel) {
                 when (page) {
                     1 -> stringResource(R.string.audio_io_title) + " › " + stringResource(R.string.audio_out)
                     2 -> stringResource(R.string.audio_io_title) + " › " + stringResource(R.string.audio_in)
+                    4 -> stringResource(R.string.startup_title)
                     else -> stringResource(R.string.about_title)
                 },
                 style = MaterialTheme.typography.titleSmall,
@@ -95,6 +100,7 @@ fun PerformanceScreen(ui: UiState, vm: MonitorViewModel) {
             0 -> PerformanceOverview(ui)
             1 -> AudioScreen(ui, vm)
             2 -> AudioInputScreen(ui, vm)
+            4 -> StartupScreen(ui, vm)
             else -> AboutPhoneScreen()
         }
     }

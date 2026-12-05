@@ -810,6 +810,8 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
 
     fun audioRecordersRaw(): String? = shizuku.audioRecorders()
 
+    fun setComponentsRaw(components: String, enable: Boolean): String? = shizuku.setComponents(components, enable)
+
     fun refreshShizuku(force: Boolean = false) = shizuku.refresh(force)
 
     fun requestShizukuPermission() = shizuku.requestPermission()
