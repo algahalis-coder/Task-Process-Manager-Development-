@@ -749,13 +749,15 @@ private fun khz(r: Int): String = if (r % 1000 == 0) "${r / 1000} kHz" else "%.1
 @Composable
 private fun PropertiesDialog(d: AudioDev, onClose: () -> Unit) {
     val unknown = stringResource(R.string.prop_unknown)
+    val mono = stringResource(R.string.prop_mono)
+    val stereo = stringResource(R.string.prop_stereo)
     val channels = if (d.channels.isEmpty()) {
         unknown
     } else {
         d.channels.joinToString(", ") { c ->
             when (c) {
-                1 -> stringResource(R.string.prop_mono)
-                2 -> stringResource(R.string.prop_stereo)
+                1 -> mono
+                2 -> stereo
                 else -> "$c"
             }
         }
