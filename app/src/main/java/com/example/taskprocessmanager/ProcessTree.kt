@@ -132,7 +132,7 @@ private fun serviceRows(
                 uid = -1,
                 oomAdj = 0,
                 arch = "-",
-                pkg = null,
+                pkg = sv.pkg,
                 label = null,
                 customLabel = null,
             ),

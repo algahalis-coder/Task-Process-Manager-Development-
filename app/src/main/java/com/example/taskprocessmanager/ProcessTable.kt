@@ -205,11 +205,15 @@ fun ProcessTable(
                                         } else {
                                             Spacer(Modifier.width(4.dp))
                                         }
-                                        AppIcon(r.p.pkg, resolver, 28.dp)
+                                        if (r.p.isService && r.p.pkg != null) {
+                                            ServiceAppIcon(r.p.pkg!!, resolver, 28.dp)
+                                        } else {
+                                            AppIcon(r.p.pkg, resolver, 28.dp)
+                                        }
                                         Spacer(Modifier.width(6.dp))
                                         Column {
                                             Text(
-                                                (if (r.p.isService) "⚙ " else "") + r.p.displayName +
+                                                r.p.displayName +
                                                     (if (r.descendants > 0) " (${r.descendants})" else ""),
                                                 style = MaterialTheme.typography.bodyMedium,
                                                 fontWeight = FontWeight.Medium,
@@ -219,6 +223,7 @@ fun ProcessTable(
                                                 textDecoration = if (strike) TextDecoration.LineThrough else null,
                                             )
                                             val modeText = r.p.pkg
+                                                ?.takeIf { !r.p.isService }
                                                 ?.let { modes[it] }
                                                 ?.takeIf { it != Modes.NORMAL }
                                                 ?.let { "[" + ctx.getString(Modes.shortRes(it)) + "]" }
@@ -257,7 +262,7 @@ fun ProcessTable(
                                             val isSvc = r.p.isService
                                             val pill = if (onRed || isSvc) null else c.pill?.invoke(r.p)
                                             Text(
-                                                if (isSvc) "–" else c.text(r.p),
+                                                if (isSvc) "" else c.text(r.p),
                                                 style = MaterialTheme.typography.bodyMedium,
                                                 color = pill?.fg ?: textColor,
                                                 maxLines = 1,
