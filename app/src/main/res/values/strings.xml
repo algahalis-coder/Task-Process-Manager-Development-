@@ -118,6 +118,8 @@
     <string name="shizuku_failed_title">Shizuku did not respond</string>
     <string name="shizuku_failed_body">Shizuku is running and permission is granted, but its service did not start in time. Restart Shizuku, then tap Retry. If it keeps failing, copy the diagnosis below and send it to the developer.</string>
     <string name="retry">Retry</string>
+    <string name="svc_foreground">Service · foreground</string>
+    <string name="svc_background">Service</string>
     <string name="prop_title">Properties</string>
     <string name="prop_name">Name</string>
     <string name="prop_type">Device type</string>

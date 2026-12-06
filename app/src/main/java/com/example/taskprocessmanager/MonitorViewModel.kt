@@ -486,7 +486,7 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
             expanded = if (it.settings.treeMode == TREE_REAL) {
                 pidsWithChildren(it.processes)
             } else {
-                appTreeParentIds(it.processes)
+                appTreeParentIds(it.processes, it.services)
             },
         )
     }
@@ -679,6 +679,39 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------------------------------------------------------------- layanan
 
+    private fun parseServices(raw: String): List<ServiceInfo> = raw.lineSequence().mapNotNull { line ->
+        val p = line.split('\t', limit = 4)
+        if (p.size < 4 || p[0].isEmpty()) {
+            null
+        } else {
+            val pkg = p[0].substringBefore('/')
+            ServiceInfo(
+                component = p[0],
+                pid = p[1].toIntOrNull(),
+                foreground = p[2] == "1",
+                processName = p[3],
+                pkg = pkg,
+                label = resolver.lookup(pkg)?.second,
+            )
+        }
+    }.toList()
+
+    @Volatile
+    private var quietBusy = false
+
+    /** Muat ulang daftar layanan tanpa menyentuh tanda "memuat" (dipakai Pohon Aplikasi). */
+    suspend fun refreshServicesQuiet() {
+        if (quietBusy || !shizuku.isReady) return
+        quietBusy = true
+        try {
+            val raw = withContext(Dispatchers.IO) { shizuku.listServices() } ?: return
+            val list = parseServices(raw)
+            _state.update { it.copy(services = list) }
+        } finally {
+            quietBusy = false
+        }
+    }
+
     fun loadServices() {
         _state.update { it.copy(servicesLoading = true, servicesError = null) }
         viewModelScope.launch(Dispatchers.IO) {
@@ -689,22 +722,7 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 return@launch
             }
-            val list = raw.lineSequence().mapNotNull { line ->
-                val p = line.split('\t', limit = 4)
-                if (p.size < 4 || p[0].isEmpty()) {
-                    null
-                } else {
-                    val pkg = p[0].substringBefore('/')
-                    ServiceInfo(
-                        component = p[0],
-                        pid = p[1].toIntOrNull(),
-                        foreground = p[2] == "1",
-                        processName = p[3],
-                        pkg = pkg,
-                        label = resolver.lookup(pkg)?.second,
-                    )
-                }
-            }.toList()
+            val list = parseServices(raw)
             _state.update {
                 it.copy(
                     services = list,

@@ -63,6 +63,8 @@ data class TableRow(
     val depth: Int = 0,
     val hasChildren: Boolean = false,
     val expanded: Boolean = false,
+    /** Jumlah semua keturunan; ditulis "Nama (n)" bila lebih dari nol. */
+    val descendants: Int = 0,
 )
 
 private val MIN_NAME_WIDTH = 220.dp
@@ -109,7 +111,8 @@ fun ProcessTable(
         for (r in rows) {
             val sub = r.p.subText?.length ?: 0
             val mode = r.p.pkg?.let { modes[it] }?.takeIf { it != Modes.NORMAL }?.let { 12 } ?: 0
-            val chars = maxOf(r.p.displayName.length.toFloat(), (sub + mode) * 0.85f)
+            val shown = r.p.displayName.length + (if (r.descendants > 0) r.descendants.toString().length + 3 else 0)
+            val chars = maxOf(shown.toFloat(), (sub + mode) * 0.85f)
             if (chars > longest) longest = chars
             if (r.depth > maxDepth) maxDepth = r.depth
         }
@@ -206,7 +209,8 @@ fun ProcessTable(
                                         Spacer(Modifier.width(6.dp))
                                         Column {
                                             Text(
-                                                r.p.displayName,
+                                                (if (r.p.isService) "⚙ " else "") + r.p.displayName +
+                                                    (if (r.descendants > 0) " (${r.descendants})" else ""),
                                                 style = MaterialTheme.typography.bodyMedium,
                                                 fontWeight = FontWeight.Medium,
                                                 color = textColor,
@@ -222,7 +226,11 @@ fun ProcessTable(
                                                 KillStatus.KILLING -> stringResource(R.string.kill_killing)
                                                 KillStatus.DONE -> stringResource(R.string.kill_done)
                                                 KillStatus.FAILED -> stringResource(R.string.kill_failed)
-                                                null -> r.p.subText
+                                                null -> if (r.p.isService) {
+                                                    stringResource(if (r.p.state == 'F') R.string.svc_foreground else R.string.svc_background)
+                                                } else {
+                                                    r.p.subText
+                                                }
                                             }
                                             val sub = listOfNotNull(base, modeText).joinToString(" · ")
                                             if (sub.isNotEmpty()) {
@@ -246,9 +254,10 @@ fun ProcessTable(
                                                 .padding(horizontal = 8.dp),
                                             contentAlignment = if (c.alignEnd) Alignment.CenterEnd else Alignment.CenterStart,
                                         ) {
-                                            val pill = if (onRed) null else c.pill?.invoke(r.p)
+                                            val isSvc = r.p.isService
+                                            val pill = if (onRed || isSvc) null else c.pill?.invoke(r.p)
                                             Text(
-                                                c.text(r.p),
+                                                if (isSvc) "–" else c.text(r.p),
                                                 style = MaterialTheme.typography.bodyMedium,
                                                 color = pill?.fg ?: textColor,
                                                 maxLines = 1,

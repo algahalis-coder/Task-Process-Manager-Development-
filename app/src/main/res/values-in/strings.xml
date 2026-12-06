@@ -118,6 +118,8 @@
     <string name="shizuku_failed_title">Shizuku tidak menjawab</string>
     <string name="shizuku_failed_body">Shizuku berjalan dan izin sudah diberikan, tetapi layanannya tidak mulai tepat waktu. Mulai ulang Shizuku, lalu ketuk Coba lagi. Kalau tetap gagal, salin diagnosis di bawah dan kirim ke pengembang.</string>
     <string name="retry">Coba lagi</string>
+    <string name="svc_foreground">Layanan · foreground</string>
+    <string name="svc_background">Layanan</string>
     <string name="prop_title">Properti</string>
     <string name="prop_name">Nama</string>
     <string name="prop_type">Jenis Perangkat</string>

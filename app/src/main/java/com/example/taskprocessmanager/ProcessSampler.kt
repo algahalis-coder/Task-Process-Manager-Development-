@@ -25,6 +25,9 @@ fun oomGroup(adj: Int): OomGroup = when {
     else -> OomGroup.CACHED
 }
 
+/** PID palsu untuk baris layanan (jauh di bawah nol, tidak bentrok dengan SYSTEM_GROUP_PID). */
+const val SERVICE_PID_BASE = -2_000_000
+
 data class ProcessInfo(
     val pid: Int,
     val ppid: Int,
@@ -60,6 +63,9 @@ data class ProcessInfo(
 ) {
     /** Baris kelompok buatan (mis. "Sistem") di Pohon Aplikasi, bukan proses sungguhan. */
     val isGroup: Boolean get() = pid < 0
+
+    /** Baris layanan buatan di Pohon Aplikasi (state 'F' = foreground), bukan proses sungguhan. */
+    val isService: Boolean get() = pid <= SERVICE_PID_BASE
 
     /** Aplikasi yang dikenali (bukan proses sistem). */
     val isApp: Boolean get() = label != null && !isGroup

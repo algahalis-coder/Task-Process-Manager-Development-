@@ -10,6 +10,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,9 +39,32 @@ fun ProcessScreen(ui: UiState, vm: MonitorViewModel, actions: ProcessActionState
         val all = remember(ui.processes, ui.kills) { withKillGhosts(ui.processes, ui.kills) }
         val systemLabel = stringResource(R.string.group_system)
         val appTree = ui.settings.treeMode == 0
-        val rows = remember(all, ui.expanded, appTree, systemLabel) {
-            val tree = if (appTree) buildAppTreeRows(all, ui.expanded, systemLabel) else buildTreeRows(all, ui.expanded)
-            tree.map { TableRow(it.p, it.depth, it.hasChildren, it.expanded) }
+        val rows = remember(all, ui.expanded, appTree, systemLabel, ui.services) {
+            val tree = if (appTree) {
+                buildAppTreeRows(all, ui.expanded, systemLabel, ui.services)
+            } else {
+                buildTreeRows(all, ui.expanded)
+            }
+            tree.map { TableRow(it.p, it.depth, it.hasChildren, it.expanded, it.descendants) }
+        }
+
+        // Layanan diambil tiap 10 detik, hanya saat halaman ini tampil dan aplikasi di depan.
+        val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+        var resumed by remember { mutableStateOf(true) }
+        DisposableEffect(owner) {
+            val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
+                if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) resumed = true
+                if (e == androidx.lifecycle.Lifecycle.Event.ON_PAUSE) resumed = false
+            }
+            owner.lifecycle.addObserver(obs)
+            onDispose { owner.lifecycle.removeObserver(obs) }
+        }
+        LaunchedEffect(appTree, resumed) {
+            if (!appTree || !resumed) return@LaunchedEffect
+            while (true) {
+                vm.refreshServicesQuiet()
+                kotlinx.coroutines.delay(10_000)
+            }
         }
         var showGpu by remember { mutableStateOf(false) }
 
