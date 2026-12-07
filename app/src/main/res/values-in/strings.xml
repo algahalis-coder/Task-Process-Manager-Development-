@@ -17,7 +17,7 @@
     <string name="menu_detail">Detail Proses</string>
     <string name="menu_service">Layanan</string>
     <string name="menu_background">Proses Latar Belakang</string>
-    <string name="menu_performance">Performa HP</string>
+    <string name="menu_performance">Ponsel Ini</string>
     <string name="menu_log">Log</string>
     <string name="menu_settings">Pengaturan</string>
     <string name="usage_total">Penggunaan Total</string>
@@ -142,7 +142,7 @@
     <string name="prop_mono">1 (mono)</string>
     <string name="prop_stereo">2 (stereo)</string>
     <string name="prop_close">Tutup</string>
-    <string name="perf_kinerja">Kinerja</string>
+    <string name="perf_kinerja">Performa</string>
     <string name="perf_more">Lainnya</string>
     <string name="audio_io_title">Audio Keluaran &amp; Masukan</string>
     <string name="audio_out">Audio Keluaran</string>
