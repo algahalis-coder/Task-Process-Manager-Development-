@@ -118,6 +118,13 @@
     <string name="shizuku_failed_title">Shizuku tidak menjawab</string>
     <string name="shizuku_failed_body">Shizuku berjalan dan izin sudah diberikan, tetapi layanannya tidak mulai tepat waktu. Mulai ulang Shizuku, lalu ketuk Coba lagi. Kalau tetap gagal, salin diagnosis di bawah dan kirim ke pengembang.</string>
     <string name="retry">Coba lagi</string>
+    <string name="set_mode">Mode</string>
+    <string name="set_mode_normal">Biasa</string>
+    <string name="set_mode_lite">Lite</string>
+    <string name="mode_normal_note">Biasa: semua fitur tersedia.</string>
+    <string name="mode_lite_note">Lite: pembaruan tiap 3 detik; kolom Disk, Jaringan, dan PSS, layanan di bawah proses, GPU, dan meteran level suara dimatikan; penjaga sambungan hanya menyala sampai Shizuku tersambung. Pilihanmu yang lain kembali di mode Biasa.</string>
+    <string name="set_col_pss">Kolom PSS (lebih berat)</string>
+    <string name="col_pss">PSS</string>
     <string name="svc_foreground">Layanan · foreground</string>
     <string name="svc_background">Layanan</string>
     <string name="prop_title">Properti</string>

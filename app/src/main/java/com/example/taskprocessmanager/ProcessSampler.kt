@@ -60,6 +60,8 @@ data class ProcessInfo(
     /** Kecepatan unduh/unggah milik aplikasi (UID); -1 jika tidak diketahui. */
     val netDownBps: Long = -1L,
     val netUpBps: Long = -1L,
+    /** PSS dalam KB; -1 jika tidak dibaca. */
+    val pssKb: Long = -1L,
 ) {
     /** Baris kelompok buatan (mis. "Sistem") di Pohon Aplikasi, bukan proses sungguhan. */
     val isGroup: Boolean get() = pid < 0

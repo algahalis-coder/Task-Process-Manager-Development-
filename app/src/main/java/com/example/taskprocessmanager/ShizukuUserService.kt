@@ -325,6 +325,25 @@ class ShizukuUserService : IUserService.Stub() {
         ""
     }
 
+    override fun samplePss(): String {
+        val sb = StringBuilder()
+        val dirs = File("/proc").listFiles() ?: return ""
+        for (dir in dirs) {
+            val pid = dir.name.toIntOrNull() ?: continue
+            try {
+                File(dir, "smaps_rollup").forEachLine { l ->
+                    if (l.startsWith("Pss:")) {
+                        val kb = l.substringAfter(':').trim().substringBefore(' ').toLongOrNull()
+                        if (kb != null) sb.append(pid).append('\t').append(kb).append('\n')
+                    }
+                }
+            } catch (e: Exception) {
+                // tidak boleh dibaca
+            }
+        }
+        return sb.toString()
+    }
+
     override fun audioRecorders(): String {
         val out = runCommand(listOf("dumpsys", "audio"), 5000)
         return out.lineSequence().filter { it.contains("AudioRecordingConfiguration") }.joinToString("\n")

@@ -28,6 +28,7 @@ private fun detailComparator(id: String): Comparator<ProcessInfo> = when (id) {
     "status" -> compareBy<ProcessInfo> { it.state }
     "cpu" -> compareBy<ProcessInfo> { it.cpuPercent }
     "ram" -> compareBy<ProcessInfo> { it.rssKb }
+    "pss" -> compareBy<ProcessInfo> { it.pssKb }
     "read" -> compareBy<ProcessInfo> { it.readBps }
     "write" -> compareBy<ProcessInfo> { it.writeBps }
     "down" -> compareBy<ProcessInfo> { it.netDownBps }
@@ -38,22 +39,23 @@ private fun detailComparator(id: String): Comparator<ProcessInfo> = when (id) {
 }
 
 /** Kolom angka pertama kali diurutkan menurun, sisanya menaik. */
-private fun defaultDesc(id: String) = id in setOf("cpu", "ram", "read", "write", "down", "up", "threads")
+private fun defaultDesc(id: String) = id in setOf("cpu", "ram", "pss", "read", "write", "down", "up", "threads")
 
 /** Halaman Detail Process: tabel datar semua proses seperti tab Details di Task Manager. */
 @Composable
 fun DetailScreen(ui: UiState, vm: MonitorViewModel, actions: ProcessActionState) {
     ShizukuGate(ui.shizuku, vm) {
         val ctx = LocalContext.current
-        val colDisk = ui.settings.colDisk
-        val colNet = ui.settings.colNet
-        val cols = remember(ctx, colDisk, colNet) {
+        val colDisk = ui.settings.effDisk
+        val colNet = ui.settings.effNet
+        val colPss = ui.settings.effPss
+        val cols = remember(ctx, colDisk, colNet, colPss) {
             listOf(
                 "pid" to TableColumn(ctx.getString(R.string.col_pid), 70.dp, alignEnd = true) { it.pid.toString() },
                 "status" to TableColumn(ctx.getString(R.string.col_status), 120.dp) { stateText(ctx, it.state) },
                 "cpu" to TableColumn(ctx.getString(R.string.col_cpu), 80.dp, alignEnd = true, pill = { cpuPill(it.cpuPercent) }) { "%.1f %%".format(it.cpuPercent) },
                 "ram" to TableColumn(ctx.getString(R.string.col_ram), 90.dp, alignEnd = true, pill = { ramPill(it.rssKb) }) { formatBytes(it.rssKb * 1024) },
-            ) + extraColumns(ctx, colDisk, colNet) + listOf(
+            ) + extraColumns(ctx, colDisk, colNet, colPss) + listOf(
                 "threads" to TableColumn(ctx.getString(R.string.col_threads), 80.dp, alignEnd = true) { it.threads.toString() },
                 "owner" to TableColumn(ctx.getString(R.string.col_owner), 100.dp) { uidToName(it.uid) },
                 "ppid" to TableColumn(ctx.getString(R.string.col_ppid), 80.dp, alignEnd = true) { it.ppid.toString() },

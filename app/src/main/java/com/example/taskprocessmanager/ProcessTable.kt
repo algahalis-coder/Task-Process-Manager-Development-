@@ -360,8 +360,16 @@ fun HScrollbar(state: androidx.compose.foundation.ScrollState, modifier: Modifie
 }
 
 /** Kolom Baca/Tulis disk dan Unduh/Unggah jaringan; [with] menerima (id, kolom). */
-fun extraColumns(ctx: android.content.Context, disk: Boolean, net: Boolean): List<Pair<String, TableColumn>> {
+fun extraColumns(
+    ctx: android.content.Context,
+    disk: Boolean,
+    net: Boolean,
+    pss: Boolean = false,
+): List<Pair<String, TableColumn>> {
     val out = ArrayList<Pair<String, TableColumn>>()
+    if (pss) {
+        out.add("pss" to TableColumn(ctx.getString(R.string.col_pss), 90.dp, alignEnd = true, pill = { if (it.pssKb >= 0) ramPill(it.pssKb) else null }) { if (it.pssKb >= 0) formatBytes(it.pssKb * 1024) else "–" })
+    }
     if (disk) {
         out.add("read" to TableColumn(ctx.getString(R.string.col_read), 90.dp, alignEnd = true, pill = { ioPill(it.readBps) }) { ioText(it.readBps) })
         out.add("write" to TableColumn(ctx.getString(R.string.col_write), 90.dp, alignEnd = true, pill = { ioPill(it.writeBps) }) { ioText(it.writeBps) })

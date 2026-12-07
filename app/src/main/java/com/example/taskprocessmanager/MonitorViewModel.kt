@@ -163,7 +163,44 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
     private var uidNetBps: Map<Int, Pair<Long, Long>> = emptyMap()
     private var netTick = 0
 
-    private fun optionFlags(s: AppSettings): Int = if (s.colDisk) 1 else 0
+    private fun optionFlags(s: AppSettings): Int = if (s.effDisk) 1 else 0
+
+    @Volatile
+    private var pssKb: Map<Int, Long> = emptyMap()
+    private var pssTick = 0
+
+    /** PSS per proses dari smaps_rollup; dibaca tiap 3 putaran karena berat. */
+    private fun samplePssNow() {
+        val raw = shizuku.samplePss() ?: return
+        val m = HashMap<Int, Long>()
+        raw.lineSequence().forEach { l ->
+            val p = l.split('\t')
+            if (p.size >= 2) {
+                val pid = p[0].toIntOrNull()
+                val kb = p[1].toLongOrNull()
+                if (pid != null && kb != null) m[pid] = kb
+            }
+        }
+        if (m.isNotEmpty()) pssKb = m
+    }
+
+    fun setColPss(on: Boolean) {
+        updateSettings { it.copy(colPss = on) }
+        pssKb = emptyMap()
+        pssTick = 0
+    }
+
+    /** Pindah mode Biasa/Lite. Pilihan kolom dan penjaga sambungan tidak diubah, hanya diabaikan di Lite. */
+    fun setLite(on: Boolean) {
+        updateSettings { it.copy(lite = on) }
+        shizuku.setOptions(optionFlags(_state.value.settings))
+        sampler.reset()
+        uidNetBps = emptyMap()
+        uidNetPrev = emptyMap()
+        uidNetTime = 0L
+        pssKb = emptyMap()
+        pssTick = 0
+    }
 
     /** Jumlah unduh/unggah per UID, dibaca jarang karena berat; hasilnya jadi kecepatan. */
     private fun sampleUidNet() {
@@ -235,16 +272,19 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
                         Screens.PROCESS -> {
                             sampleProcessesOnce()
                             sampleTotals()
-                            sampleGpuIfDue()
+                            if (!_state.value.settings.lite) sampleGpuIfDue()
                         }
                         Screens.DETAIL, Screens.BACKGROUND -> sampleProcessesOnce()
                         Screens.PERFORMANCE -> sampleTotals()
                     }
-                    if (isProcessScreen(screen) && _state.value.settings.colNet) {
+                    if (isProcessScreen(screen) && _state.value.settings.effNet) {
                         if (netTick++ % 3 == 0) sampleUidNet()
                     }
+                    if (isProcessScreen(screen) && _state.value.settings.effPss) {
+                        if (pssTick++ % 3 == 0) samplePssNow()
+                    }
                 }
-                delay(_state.value.settings.intervalMs)
+                delay(_state.value.settings.effInterval)
             }
         }
     }
@@ -280,12 +320,17 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
     private fun sampleProcessesOnce() {
         val raw = shizuku.sampleProcesses() ?: return
         val parsed = sampler.parse(raw, resolver, _state.value.customLabels, selfPkg)
-        val netOn = _state.value.settings.colNet
+        val netOn = _state.value.settings.effNet
         val netNow = uidNetBps
-        val list = if (netOn && netNow.isNotEmpty()) {
+        val pssNow = pssKb
+        val pssOn = _state.value.settings.effPss && pssNow.isNotEmpty()
+        val list = if ((netOn && netNow.isNotEmpty()) || pssOn) {
             parsed.map { p ->
-                val n = netNow[p.uid]
-                if (n != null) p.copy(netDownBps = n.first, netUpBps = n.second) else p
+                var q = p
+                val n = if (netOn) netNow[p.uid] else null
+                if (n != null) q = q.copy(netDownBps = n.first, netUpBps = n.second)
+                if (pssOn) pssNow[p.pid]?.let { q = q.copy(pssKb = it) }
+                q
             }
         } else {
             parsed
@@ -486,7 +531,7 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
             expanded = if (it.settings.treeMode == TREE_REAL) {
                 pidsWithChildren(it.processes)
             } else {
-                appTreeParentIds(it.processes, it.services)
+                appTreeParentIds(it.processes, if (it.settings.lite) emptyList() else it.services)
             },
         )
     }

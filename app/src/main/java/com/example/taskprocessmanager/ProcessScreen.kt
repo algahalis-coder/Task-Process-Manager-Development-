@@ -26,22 +26,25 @@ import androidx.compose.ui.unit.dp
 fun ProcessScreen(ui: UiState, vm: MonitorViewModel, actions: ProcessActionState) {
     ShizukuGate(ui.shizuku, vm) {
         val ctx = LocalContext.current
-        val colDisk = ui.settings.colDisk
-        val colNet = ui.settings.colNet
-        val columns = remember(ctx, colDisk, colNet) {
+        val colDisk = ui.settings.effDisk
+        val colNet = ui.settings.effNet
+        val colPss = ui.settings.effPss
+        val columns = remember(ctx, colDisk, colNet, colPss) {
             listOf(
                 TableColumn(ctx.getString(R.string.col_cpu), 80.dp, alignEnd = true, pill = { cpuPill(it.cpuPercent) }) { "%.1f %%".format(it.cpuPercent) },
                 TableColumn(ctx.getString(R.string.col_ram), 90.dp, alignEnd = true, pill = { ramPill(it.rssKb) }) { formatBytes(it.rssKb * 1024) },
-            ) + extraColumns(ctx, colDisk, colNet).map { it.second } + listOf(
+            ) + extraColumns(ctx, colDisk, colNet, colPss).map { it.second } + listOf(
                 TableColumn(ctx.getString(R.string.col_pid), 80.dp, alignEnd = true) { it.pid.toString() },
             )
         }
         val all = remember(ui.processes, ui.kills) { withKillGhosts(ui.processes, ui.kills) }
         val systemLabel = stringResource(R.string.group_system)
         val appTree = ui.settings.treeMode == 0
-        val rows = remember(all, ui.expanded, appTree, systemLabel, ui.services) {
+        val lite = ui.settings.lite
+        val services = if (lite) emptyList() else ui.services
+        val rows = remember(all, ui.expanded, appTree, systemLabel, services) {
             val tree = if (appTree) {
-                buildAppTreeRows(all, ui.expanded, systemLabel, ui.services)
+                buildAppTreeRows(all, ui.expanded, systemLabel, services)
             } else {
                 buildTreeRows(all, ui.expanded)
             }
@@ -59,8 +62,8 @@ fun ProcessScreen(ui: UiState, vm: MonitorViewModel, actions: ProcessActionState
             owner.lifecycle.addObserver(obs)
             onDispose { owner.lifecycle.removeObserver(obs) }
         }
-        LaunchedEffect(appTree, resumed) {
-            if (!appTree || !resumed) return@LaunchedEffect
+        LaunchedEffect(appTree, resumed, lite) {
+            if (!appTree || !resumed || lite) return@LaunchedEffect
             while (true) {
                 vm.refreshServicesQuiet()
                 kotlinx.coroutines.delay(10_000)

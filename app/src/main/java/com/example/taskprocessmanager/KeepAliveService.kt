@@ -69,6 +69,7 @@ class KeepAliveService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
+        val auto = intent?.getBooleanExtra(EXTRA_AUTO, false) == true
         running = true
         ensureChannel()
         val hub = ShizukuHub.acquire(this)
@@ -79,6 +80,14 @@ class KeepAliveService : Service() {
             hub.status.collect { st ->
                 val nm = getSystemService(NotificationManager::class.java)
                 nm.notify(NOTIF_ID, buildNotification(st))
+                // Mode Lite: layanan hanya membantu sampai sambungan Shizuku normal.
+                if (auto && st == ShizukuStatus.READY) stopSelf()
+            }
+        }
+        if (auto) {
+            scope.launch {
+                delay(AUTO_TIMEOUT_MS)
+                stopSelf()
             }
         }
         beatJob?.cancel()
@@ -155,15 +164,18 @@ class KeepAliveService : Service() {
     companion object {
         private const val CHANNEL = "keepalive"
         private const val NOTIF_ID = 4101
+        private const val EXTRA_AUTO = "auto"
+        private const val AUTO_TIMEOUT_MS = 60_000L
         private const val ACTION_STOP = "com.algahalis.taskprocessmanager.STOP_KEEPALIVE"
 
         @Volatile
         var running = false
             private set
 
-        fun start(ctx: Context) {
+        /** [auto] true = mode Lite: berhenti sendiri begitu Shizuku siap (atau setelah 60 detik). */
+        fun start(ctx: Context, auto: Boolean = false) {
             try {
-                ctx.startForegroundService(Intent(ctx, KeepAliveService::class.java))
+                ctx.startForegroundService(Intent(ctx, KeepAliveService::class.java).putExtra(EXTRA_AUTO, auto))
             } catch (e: Exception) {
                 // sistem menolak memulai dari latar belakang; akan dicoba lagi saat aplikasi dibuka
             }

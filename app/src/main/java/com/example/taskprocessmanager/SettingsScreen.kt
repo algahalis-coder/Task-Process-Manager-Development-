@@ -58,6 +58,30 @@ fun SettingsScreen(ui: UiState, vm: MonitorViewModel, auth: AuthController) {
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        Header(stringResource(R.string.set_mode))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(false to R.string.set_mode_normal, true to R.string.set_mode_lite).forEach { (lite, label) ->
+                FilterChip(
+                    selected = s.lite == lite,
+                    onClick = {
+                        if (s.lite != lite) {
+                            vm.setLite(lite)
+                            if (lite) {
+                                KeepAliveService.stop(context)
+                            } else if (s.keepAlive) {
+                                KeepAliveService.start(context)
+                            }
+                        }
+                    },
+                    label = { Text(stringResource(label)) },
+                )
+            }
+        }
+        Text(
+            stringResource(if (s.lite) R.string.mode_lite_note else R.string.mode_normal_note),
+            style = MaterialTheme.typography.bodySmall,
+        )
+
         Header(stringResource(R.string.set_language))
         Row(
             Modifier.horizontalScroll(rememberScrollState()),
@@ -108,14 +132,14 @@ fun SettingsScreen(ui: UiState, vm: MonitorViewModel, auth: AuthController) {
             vm.setAudioLevel(granted)
         }
         Header(stringResource(R.string.set_keepalive_title))
-        LockSwitch(R.string.set_keepalive, s.keepAlive) { on ->
+        LockSwitch(R.string.set_keepalive, s.keepAlive && !s.lite, enabled = !s.lite) { on ->
             vm.setKeepAlive(on)
             if (on) KeepAliveService.start(context) else KeepAliveService.stop(context)
         }
         Text(stringResource(R.string.set_keepalive_note), style = MaterialTheme.typography.bodySmall)
 
         Header(stringResource(R.string.set_audio))
-        LockSwitch(R.string.set_audio_level, s.audioLevel) { on ->
+        LockSwitch(R.string.set_audio_level, s.audioLevel && !s.lite, enabled = !s.lite) { on ->
             if (!on) {
                 audioDenied = false
                 vm.setAudioLevel(false)
@@ -132,8 +156,9 @@ fun SettingsScreen(ui: UiState, vm: MonitorViewModel, auth: AuthController) {
         )
 
         Header(stringResource(R.string.set_columns))
-        LockSwitch(R.string.set_col_disk, s.colDisk) { vm.setColDisk(it) }
-        LockSwitch(R.string.set_col_net, s.colNet) { vm.setColNet(it) }
+        LockSwitch(R.string.set_col_disk, s.colDisk && !s.lite, enabled = !s.lite) { vm.setColDisk(it) }
+        LockSwitch(R.string.set_col_net, s.colNet && !s.lite, enabled = !s.lite) { vm.setColNet(it) }
+        LockSwitch(R.string.set_col_pss, s.colPss && !s.lite, enabled = !s.lite) { vm.setColPss(it) }
         Text(stringResource(R.string.set_columns_note), style = MaterialTheme.typography.bodySmall)
         val selfCpu = ui.processes.filter { it.isSelf }.sumOf { it.cpuPercent.toDouble() }
         Text(
@@ -195,6 +220,7 @@ fun SettingsScreen(ui: UiState, vm: MonitorViewModel, auth: AuthController) {
             listOf(1000L, 2000L, 5000L).forEach { ms ->
                 FilterChip(
                     selected = s.intervalMs == ms,
+                    enabled = !s.lite,
                     onClick = { vm.setIntervalMs(ms) },
                     label = { Text(stringResource(R.string.set_seconds, (ms / 1000).toInt())) },
                 )
@@ -360,14 +386,14 @@ private fun lockChange(s: AppSettings, auth: AuthController, change: () -> Unit)
 }
 
 @Composable
-private fun LockSwitch(labelRes: Int, checked: Boolean, onChange: (Boolean) -> Unit) {
+private fun LockSwitch(labelRes: Int, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
     Row(
         Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(stringResource(labelRes), modifier = Modifier.weight(1f))
-        Switch(checked = checked, onCheckedChange = onChange)
+        Switch(checked = checked, onCheckedChange = onChange, enabled = enabled)
     }
 }
 

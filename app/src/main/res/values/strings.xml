@@ -118,6 +118,13 @@
     <string name="shizuku_failed_title">Shizuku did not respond</string>
     <string name="shizuku_failed_body">Shizuku is running and permission is granted, but its service did not start in time. Restart Shizuku, then tap Retry. If it keeps failing, copy the diagnosis below and send it to the developer.</string>
     <string name="retry">Retry</string>
+    <string name="set_mode">Mode</string>
+    <string name="set_mode_normal">Normal</string>
+    <string name="set_mode_lite">Lite</string>
+    <string name="mode_normal_note">Normal: all features available.</string>
+    <string name="mode_lite_note">Lite: updates every 3 seconds; Disk, Network and PSS columns, services under processes, GPU and the sound level meter are off; the connection keeper only runs until Shizuku is connected. Your other choices come back in Normal mode.</string>
+    <string name="set_col_pss">PSS column (heavier)</string>
+    <string name="col_pss">PSS</string>
     <string name="svc_foreground">Service · foreground</string>
     <string name="svc_background">Service</string>
     <string name="prop_title">Properties</string>

@@ -133,6 +133,16 @@ class ShellBackend(private val run: (script: String, timeoutMs: Long) -> String)
         return sb.toString()
     }
 
+    override fun samplePss(): String {
+        val out = run("grep -H '^Pss:' /proc/[0-9]*/smaps_rollup 2>/dev/null", 8000)
+        val sb = StringBuilder()
+        for (line in out.lineSequence()) {
+            val m = PSS_REGEX.find(line) ?: continue
+            sb.append(m.groupValues[1]).append('\t').append(m.groupValues[2]).append('\n')
+        }
+        return sb.toString()
+    }
+
     override fun audioRecorders(): String =
         run("dumpsys audio 2>/dev/null", 6000).lineSequence()
             .filter { it.contains("AudioRecordingConfiguration") }
@@ -297,6 +307,7 @@ class ShellBackend(private val run: (script: String, timeoutMs: Long) -> String)
 
     private companion object {
         val PKG_REGEX = Regex("[A-Za-z0-9_.]+")
+        val PSS_REGEX = Regex("/proc/(\\d+)/smaps_rollup:Pss:\\s*(\\d+)")
         val PATH_REGEX = Regex("[A-Za-z0-9_/.\\-]+")
         val WS = Regex("\\s+")
         val IO_REGEX = Regex("/proc/(\\d+)/io:(read|write)_bytes:\\s*(\\d+)")

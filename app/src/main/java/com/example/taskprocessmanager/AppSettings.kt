@@ -29,7 +29,19 @@ data class AppSettings(
     val audioLevel: Boolean = false,
     /** Layanan latar depan yang menjaga sambungan ke Shizuku. */
     val keepAlive: Boolean = true,
-)
+    /** Kolom PSS (opsional, lebih berat). */
+    val colPss: Boolean = false,
+    /** Mode Lite: lebih hemat. Pilihan lain di atas disimpan dan kembali saat pindah ke Biasa. */
+    val lite: Boolean = false,
+) {
+    val effDisk: Boolean get() = colDisk && !lite
+    val effNet: Boolean get() = colNet && !lite
+    val effPss: Boolean get() = colPss && !lite
+    val effAudioLevel: Boolean get() = audioLevel && !lite
+    val effInterval: Long get() = if (lite) LITE_INTERVAL_MS else intervalMs
+}
+
+const val LITE_INTERVAL_MS = 3000L
 
 class SettingsStore(context: Context) {
 
@@ -52,6 +64,8 @@ class SettingsStore(context: Context) {
         colNet = prefs.getBoolean("col_net", false),
         audioLevel = prefs.getBoolean("audio_level", false),
         keepAlive = prefs.getBoolean("keep_alive", true),
+        colPss = prefs.getBoolean("col_pss", false),
+        lite = prefs.getBoolean("lite", false),
     )
 
     fun save(s: AppSettings) {
@@ -72,6 +86,8 @@ class SettingsStore(context: Context) {
             .putBoolean("col_net", s.colNet)
             .putBoolean("audio_level", s.audioLevel)
             .putBoolean("keep_alive", s.keepAlive)
+            .putBoolean("col_pss", s.colPss)
+            .putBoolean("lite", s.lite)
             .apply()
     }
 }

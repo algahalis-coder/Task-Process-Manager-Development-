@@ -81,7 +81,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (vm.state.value.settings.keepAlive) {
+        val cfg = vm.state.value.settings
+        if (cfg.lite) {
+            // Lite: layanan hanya dinyalakan selama sambungan Shizuku belum normal, lalu mati sendiri.
+            if (vm.state.value.shizuku != ShizukuStatus.READY) KeepAliveService.start(this, auto = true)
+        } else if (cfg.keepAlive) {
             if (android.os.Build.VERSION.SDK_INT >= 33 &&
                 checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
                 android.content.pm.PackageManager.PERMISSION_GRANTED

@@ -223,7 +223,7 @@ fun AudioScreen(ui: UiState, vm: MonitorViewModel) {
     var level by remember { mutableStateOf<Float?>(null) }
     var selected by remember { mutableStateOf<AudioDev?>(null) }
 
-    val levelOn = ui.settings.audioLevel &&
+    val levelOn = ui.settings.effAudioLevel &&
         ctx.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
     LaunchedEffect(levelOn) {
         if (!levelOn) {
@@ -574,7 +574,7 @@ fun AudioInputScreen(ui: UiState, vm: MonitorViewModel) {
         owner.lifecycle.addObserver(obs)
         onDispose { owner.lifecycle.removeObserver(obs) }
     }
-    val levelOn = resumed && ui.settings.audioLevel &&
+    val levelOn = resumed && ui.settings.effAudioLevel &&
         ctx.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
     // Membuka mikrofon hanya saat halaman ini tampil dan saklar level suara menyala.
     LaunchedEffect(levelOn) {

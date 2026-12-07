@@ -43,4 +43,7 @@ interface IUserService {
 
     // Baris pencatat suara aktif dari `dumpsys audio` (aplikasi yang memakai mikrofon).
     String audioRecorders() = 12;
+
+    // PSS (KB) per proses dari /proc/<pid>/smaps_rollup: "pid \t pssKb". Kosong = tidak terbaca.
+    String samplePss() = 13;
 }
