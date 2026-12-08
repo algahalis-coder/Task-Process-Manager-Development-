@@ -62,6 +62,10 @@ data class ProcessInfo(
     val netUpBps: Long = -1L,
     /** PSS dalam KB; -1 jika tidak dibaca. */
     val pssKb: Long = -1L,
+    /** Deskripsi dari kamus bawaan (proses sistem umum). */
+    val builtinLabel: String? = null,
+    /** Catatan "Informasi" dari kamus (buatan pengguna, atau bawaan jika tidak ada). */
+    val info: String? = null,
 ) {
     /** Baris kelompok buatan (mis. "Sistem") di Pohon Aplikasi, bukan proses sungguhan. */
     val isGroup: Boolean get() = pid < 0
@@ -78,12 +82,12 @@ data class ProcessInfo(
     /** Kunci penyimpanan nama label buatan: paket untuk aplikasi, nama proses untuk lainnya. */
     val labelKey: String get() = pkg ?: name
 
-    val displayName: String get() = customLabel ?: label ?: name
+    val displayName: String get() = customLabel ?: builtinLabel ?: label ?: name
 
     /** Teks kecil di bawah nama: nama asli, jika berbeda dari nama yang tampil. */
     val subText: String?
         get() = when {
-            customLabel != null -> if (label != null) "$label · $name" else name
+            customLabel != null || builtinLabel != null -> if (label != null) "$label · $name" else name
             label != null -> name
             else -> null
         }

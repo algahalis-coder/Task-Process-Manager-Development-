@@ -33,6 +33,8 @@ data class AppSettings(
     val colPss: Boolean = false,
     /** Mode Lite: lebih hemat. Pilihan lain di atas disimpan dan kembali saat pindah ke Biasa. */
     val lite: Boolean = false,
+    /** Tampilkan nama asli proses, abaikan deskripsi dari kamus. */
+    val showOriginal: Boolean = false,
 ) {
     val effDisk: Boolean get() = colDisk && !lite
     val effNet: Boolean get() = colNet && !lite
@@ -66,6 +68,7 @@ class SettingsStore(context: Context) {
         keepAlive = prefs.getBoolean("keep_alive", true),
         colPss = prefs.getBoolean("col_pss", false),
         lite = prefs.getBoolean("lite", false),
+        showOriginal = prefs.getBoolean("show_original", false),
     )
 
     fun save(s: AppSettings) {
@@ -88,6 +91,7 @@ class SettingsStore(context: Context) {
             .putBoolean("keep_alive", s.keepAlive)
             .putBoolean("col_pss", s.colPss)
             .putBoolean("lite", s.lite)
+            .putBoolean("show_original", s.showOriginal)
             .apply()
     }
 }

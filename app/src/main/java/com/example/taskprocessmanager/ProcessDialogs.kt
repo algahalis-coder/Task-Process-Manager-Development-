@@ -324,6 +324,18 @@ private fun PropertiesSheet(
     val cmdline by produceState("", p.pid) {
         value = withContext(Dispatchers.IO) { vm.loadCmdline(p.pid) }
     }
+    val exePath by produceState("", p.pid) {
+        value = withContext(Dispatchers.IO) { vm.loadExePath(p.pid) }
+    }
+    val apkPath = remember(p.pkg) {
+        p.pkg?.let {
+            try {
+                ctx.packageManager.getApplicationInfo(it, 0).sourceDir
+            } catch (e: Exception) {
+                null
+            }
+        }
+    }
     var showRename by remember { mutableStateOf(false) }
 
     ModalBottomSheet(onDismissRequest = onClose, sheetState = sheetState) {
@@ -354,6 +366,11 @@ private fun PropertiesSheet(
                 )
             }
 
+            cur.info?.let {
+                Section(stringResource(R.string.prop_info_title))
+                Text(it, style = MaterialTheme.typography.bodyMedium)
+            }
+
             Section(stringResource(R.string.section_general))
             PropRow(stringResource(R.string.prop_pid), cur.pid.toString())
             PropRow(stringResource(R.string.prop_ppid), cur.ppid.toString())
@@ -379,6 +396,14 @@ private fun PropertiesSheet(
 
             Section(stringResource(R.string.section_command))
             CopyText(cmdline.ifEmpty { cur.name })
+
+            Section(stringResource(R.string.section_file))
+            Text(stringResource(R.string.prop_path), style = MaterialTheme.typography.labelMedium)
+            CopyText(exePath.ifEmpty { stringResource(R.string.prop_unknown) })
+            apkPath?.let {
+                Text(stringResource(R.string.prop_apk), style = MaterialTheme.typography.labelMedium)
+                CopyText(it)
+            }
 
             Spacer(Modifier.height(16.dp))
             OutlinedButton(onClick = { showRename = true }, modifier = Modifier.fillMaxWidth()) {

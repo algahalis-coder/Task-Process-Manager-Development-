@@ -81,6 +81,8 @@ data class UiState(
     val logs: List<LogEntry> = emptyList(),
     val logPermission: Boolean = false,
     val customLabels: Map<String, String> = emptyMap(),
+    /** Catatan "Informasi" buatan pengguna (kunci sama dengan customLabels). */
+    val customInfo: Map<String, String> = emptyMap(),
     /** Mode per paket (hanya yang bukan Normal). */
     val modes: Map<String, Int> = emptyMap(),
     /** Paket yang sedang disuspend di HP ini (dari sistem, termasuk yang dibekukan di luar daftar mode). */
@@ -99,6 +101,7 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
     private val logger = LogManager()
     private val settingsStore = SettingsStore(app)
     private val labelStore = LabelStore(app)
+    private val infoStore = InfoStore(app)
     private val modeStore = ModeStore(app)
     private val selfPkg: String = app.packageName
     val resolver = AppResolver(app)
@@ -108,6 +111,7 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
             settings = settingsStore.load(),
             logPermission = logger.hasPermission(),
             customLabels = labelStore.load(),
+            customInfo = infoStore.load(),
             modes = modeStore.load(),
         ),
     )
@@ -334,7 +338,7 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
             }
         } else {
             parsed
-        }
+        }.let { decorate(it, _state.value) }
         _state.update { st ->
             var expanded = st.expanded
             var init = st.expandedInit
@@ -780,6 +784,62 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------------------------------------------------------------- properti dan label
 
+    /** Lokasi berkas program (tujuan /proc/<pid>/exe), atau kosong jika tidak terbaca. */
+    fun loadExePath(pid: Int): String = shizuku.readLink("/proc/$pid/exe").orEmpty()
+
+    private fun isIdLang(s: AppSettings): Boolean {
+        val lang = s.language.ifEmpty { java.util.Locale.getDefault().language }
+        return lang == "id" || lang == "in"
+    }
+
+    /** Pasang nama kustom, deskripsi bawaan, dan informasi ke daftar proses. */
+    private fun decorate(list: List<ProcessInfo>, st: UiState): List<ProcessInfo> {
+        val orig = st.settings.showOriginal
+        val id = isIdLang(st.settings)
+        return list.map { p ->
+            if (p.isGroup) return@map p
+            val key = p.labelKey
+            val custom = if (orig) null else st.customLabels[key]
+            val builtin = if (p.label == null) BuiltinDict.lookup(p.name) else null
+            val builtinLabel = if (orig || custom != null || builtin == null) null else if (id) builtin.idLabel else builtin.enLabel
+            val info = st.customInfo[key] ?: builtin?.let { if (id) it.idInfo else it.enInfo }
+            if (custom == p.customLabel && builtinLabel == p.builtinLabel && info == p.info) {
+                p
+            } else {
+                p.copy(customLabel = custom, builtinLabel = builtinLabel, info = info)
+            }
+        }
+    }
+
+    private fun redecorate() {
+        _state.update { st -> st.copy(processes = decorate(st.processes, st)) }
+    }
+
+    fun setShowOriginal(on: Boolean) {
+        updateSettings { it.copy(showOriginal = on) }
+        redecorate()
+    }
+
+    /** Simpan satu entri kamus. Deskripsi dan informasi kosong semuanya = hapus entri. */
+    fun setDictEntry(key: String, desc: String, info: String) {
+        val k = key.trim()
+        if (k.isEmpty()) return
+        val d = desc.trim().take(MAX_LABEL_LENGTH)
+        val i = info.trim().take(MAX_INFO_LENGTH)
+        val labels = _state.value.customLabels.toMutableMap()
+        val infos = _state.value.customInfo.toMutableMap()
+        if (d.isEmpty()) labels.remove(k) else labels[k] = d
+        if (i.isEmpty()) infos.remove(k) else infos[k] = i
+        labelStore.save(labels)
+        infoStore.save(infos)
+        _state.update { st ->
+            val n = st.copy(customLabels = labels, customInfo = infos)
+            n.copy(processes = decorate(n.processes, n))
+        }
+    }
+
+    fun deleteDictEntry(key: String) = setDictEntry(key, "", "")
+
     fun loadCmdline(pid: Int): String =
         shizuku.readFile("/proc/$pid/cmdline")?.replace('\u0000', ' ')?.trim().orEmpty()
 
@@ -790,12 +850,8 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
         if (clean.isEmpty()) map.remove(key) else map[key] = clean
         labelStore.save(map)
         _state.update { st ->
-            st.copy(
-                customLabels = map,
-                processes = st.processes.map {
-                    if (it.labelKey == key) it.copy(customLabel = map[key]) else it
-                },
-            )
+            val n = st.copy(customLabels = map)
+            n.copy(processes = decorate(n.processes, n))
         }
     }
 
@@ -909,6 +965,7 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
         const val HISTORY_SIZE = 60
         const val MAX_LOGS = 2000
         const val MAX_LABEL_LENGTH = 40
+        const val MAX_INFO_LENGTH = 300
         const val GPU_INTERVAL_MS = 5000L
         val WHOLE_DISK = Regex("sd[a-z]+|mmcblk\\d+|nvme\\d+n\\d+|vd[a-z]+")
     }

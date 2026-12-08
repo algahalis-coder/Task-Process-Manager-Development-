@@ -46,4 +46,7 @@ interface IUserService {
 
     // PSS (KB) per proses dari /proc/<pid>/smaps_rollup: "pid \t pssKb". Kosong = tidak terbaca.
     String samplePss() = 13;
+
+    // Tujuan tautan simbolik, hanya untuk /proc/<pid>/exe. Kosong = tidak terbaca.
+    String readLink(String path) = 14;
 }

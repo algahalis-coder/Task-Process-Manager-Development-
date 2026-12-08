@@ -325,6 +325,15 @@ class ShizukuUserService : IUserService.Stub() {
         ""
     }
 
+    override fun readLink(path: String): String {
+        if (!LINK_REGEX.matches(path)) return ""
+        return try {
+            Os.readlink(path)
+        } catch (e: Exception) {
+            ""
+        }
+    }
+
     override fun samplePss(): String {
         val sb = StringBuilder()
         val dirs = File("/proc").listFiles() ?: return ""
@@ -369,6 +378,7 @@ class ShizukuUserService : IUserService.Stub() {
 
     private companion object {
         val PKG_REGEX = Regex("[A-Za-z0-9_.]+")
+        val LINK_REGEX = Regex("/proc/[0-9]+/exe")
         val SERVICE_REGEX = Regex("ServiceRecord\\{\\S+ u\\d+ ([^\\s}]+)")
         val PID_REGEX = Regex("ProcessRecord\\{\\S+ (\\d+):")
         val GPU_PROC_REGEX = Regex("Proc\\s+(\\d+)\\s+total:\\s*(\\d+)")

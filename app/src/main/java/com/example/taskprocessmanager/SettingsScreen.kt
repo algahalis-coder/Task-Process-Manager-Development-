@@ -9,7 +9,10 @@ import android.content.pm.PackageManager
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -45,9 +48,20 @@ private fun Context.findActivity(): Activity? {
     return null
 }
 
-/** Halaman Settings. */
+/** Halaman Settings, dengan sub-halaman Kamus Aplikasi (0 = utama, 1 = Kamus Aplikasi, 2 = Deskripsi & Informasi). */
 @Composable
 fun SettingsScreen(ui: UiState, vm: MonitorViewModel, auth: AuthController) {
+    var page by rememberSaveable { mutableIntStateOf(0) }
+    BackHandler(enabled = page > 0) { page -= 1 }
+    when (page) {
+        0 -> SettingsMain(ui, vm, auth) { page = 1 }
+        1 -> DictionaryMenu(onOpen = { page = 2 })
+        else -> DictionaryScreen(ui, vm)
+    }
+}
+
+@Composable
+private fun SettingsMain(ui: UiState, vm: MonitorViewModel, auth: AuthController, onOpenDict: () -> Unit) {
     val context = LocalContext.current
     val s = ui.settings
 
@@ -58,6 +72,13 @@ fun SettingsScreen(ui: UiState, vm: MonitorViewModel, auth: AuthController) {
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        Header(stringResource(R.string.set_dict))
+        OutlinedButton(onClick = onOpenDict, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.set_dict))
+        }
+        LockSwitch(R.string.set_show_original, s.showOriginal) { vm.setShowOriginal(it) }
+        Text(stringResource(R.string.set_show_original_note), style = MaterialTheme.typography.bodySmall)
+
         Header(stringResource(R.string.set_mode))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(false to R.string.set_mode_normal, true to R.string.set_mode_lite).forEach { (lite, label) ->

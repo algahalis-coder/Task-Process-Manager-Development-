@@ -150,6 +150,12 @@ class ShizukuController(context: Context) {
         }
     }
 
+    fun readLink(path: String): String? = try {
+        service?.readLink(path)
+    } catch (e: Exception) {
+        null
+    }
+
     fun samplePss(): String? = try {
         service?.samplePss()
     } catch (e: Exception) {
@@ -178,7 +184,7 @@ class ShizukuController(context: Context) {
 
     private val userServiceArgs: Shizuku.UserServiceArgs = Shizuku.UserServiceArgs(
         ComponentName(context.packageName, ShizukuUserService::class.java.name),
-    ).processNameSuffix("service").version(7)
+    ).processNameSuffix("service").version(8)
 
     private val connection: ServiceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {

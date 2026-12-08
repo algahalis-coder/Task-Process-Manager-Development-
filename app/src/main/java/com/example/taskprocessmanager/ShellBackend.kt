@@ -133,6 +133,11 @@ class ShellBackend(private val run: (script: String, timeoutMs: Long) -> String)
         return sb.toString()
     }
 
+    override fun readLink(path: String): String {
+        if (!LINK_REGEX.matches(path)) return ""
+        return run("readlink " + path + " 2>/dev/null", 4000).trim()
+    }
+
     override fun samplePss(): String {
         val out = run("grep -H '^Pss:' /proc/[0-9]*/smaps_rollup 2>/dev/null", 8000)
         val sb = StringBuilder()
@@ -307,6 +312,7 @@ class ShellBackend(private val run: (script: String, timeoutMs: Long) -> String)
 
     private companion object {
         val PKG_REGEX = Regex("[A-Za-z0-9_.]+")
+        val LINK_REGEX = Regex("/proc/[0-9]+/exe")
         val PSS_REGEX = Regex("/proc/(\\d+)/smaps_rollup:Pss:\\s*(\\d+)")
         val PATH_REGEX = Regex("[A-Za-z0-9_/.\\-]+")
         val WS = Regex("\\s+")
