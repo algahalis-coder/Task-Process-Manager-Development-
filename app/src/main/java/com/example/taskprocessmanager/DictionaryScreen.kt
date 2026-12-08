@@ -60,6 +60,30 @@ fun DictionaryScreen(ui: UiState, vm: MonitorViewModel) {
     var adding by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<DictEntry?>(null) }
 
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var message by remember { mutableStateOf<String?>(null) }
+    var exported by remember { mutableStateOf<String?>(null) }
+    var chooser by remember { mutableStateOf(false) }
+    var pending by remember { mutableStateOf<List<DictFile.Entry>?>(null) }
+
+    fun readAndParse(text: String?) {
+        val parsed = text?.let { DictFile.parse(it) }
+        if (parsed == null) message = context.getString(R.string.dict_import_bad) else pending = parsed
+    }
+    val picker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            readAndParse(
+                try {
+                    context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                } catch (e: Exception) {
+                    null
+                },
+            )
+        }
+    }
+
     Column(Modifier.fillMaxSize()) {
         Row(
             Modifier.fillMaxWidth().padding(16.dp),
@@ -71,6 +95,33 @@ fun DictionaryScreen(ui: UiState, vm: MonitorViewModel) {
                 modifier = Modifier.weight(1f),
             )
             Button(onClick = { adding = true }) { Text(stringResource(R.string.dict_add)) }
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            OutlinedButton(onClick = {
+                val json = DictFile.toJson(ui.customLabels, ui.customInfo)
+                val f = DictFile.export(json)
+                message = if (f != null) {
+                    context.getString(R.string.dict_export_ok, f.name)
+                } else {
+                    context.getString(R.string.folder_no_access)
+                }
+                exported = json
+            }) { Text(stringResource(R.string.dict_export)) }
+            OutlinedButton(onClick = { chooser = true }) { Text(stringResource(R.string.dict_import)) }
+            if (exported != null) {
+                TextButton(onClick = {
+                    val send = android.content.Intent(android.content.Intent.ACTION_SEND)
+                        .setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, exported)
+                    context.startActivity(android.content.Intent.createChooser(send, null))
+                }) { Text(stringResource(R.string.dict_share)) }
+            }
+        }
+        message?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
         }
         if (entries.isEmpty()) {
             Text(
@@ -107,6 +158,47 @@ fun DictionaryScreen(ui: UiState, vm: MonitorViewModel) {
                 )
             }
         }
+    }
+
+    if (chooser) {
+        val files = remember { DictFile.listFiles() }
+        AlertDialog(
+            onDismissRequest = { chooser = false },
+            title = { Text(stringResource(R.string.dict_import_pick)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (files.isEmpty()) Text(stringResource(R.string.dict_import_none), style = MaterialTheme.typography.bodySmall)
+                    files.forEach { f ->
+                        Text(
+                            f.name,
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.fillMaxWidth().clickable {
+                                chooser = false
+                                readAndParse(try { f.readText() } catch (e: Exception) { null })
+                            }.padding(vertical = 8.dp),
+                        )
+                    }
+                    TextButton(onClick = { chooser = false; picker.launch(arrayOf("*/*")) }) {
+                        Text(stringResource(R.string.dict_import_other))
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { chooser = false }) { Text(stringResource(R.string.menu_cancel)) } },
+        )
+    }
+    pending?.let { list ->
+        AlertDialog(
+            onDismissRequest = { pending = null },
+            title = { Text(stringResource(R.string.dict_import_title)) },
+            text = { Text(stringResource(R.string.dict_import_body, list.size)) },
+            confirmButton = {
+                TextButton(onClick = { vm.importDict(list); pending = null; message = context.getString(R.string.dict_import_done, list.size) }) {
+                    Text(stringResource(R.string.dict_import))
+                }
+            },
+            dismissButton = { TextButton(onClick = { pending = null }) { Text(stringResource(R.string.menu_cancel)) } },
+        )
     }
 
     if (adding) {

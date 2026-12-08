@@ -10,6 +10,7 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.BackHandler
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -186,6 +187,24 @@ private fun SettingsMain(ui: UiState, vm: MonitorViewModel, auth: AuthController
             stringResource(R.string.set_self_cpu, "%.1f".format(selfCpu)),
             style = MaterialTheme.typography.bodySmall,
         )
+
+        Header(stringResource(R.string.set_snapshot))
+        var snapMsg by remember { mutableStateOf<String?>(null) }
+        val snapScope = androidx.compose.runtime.rememberCoroutineScope()
+        OutlinedButton(
+            onClick = {
+                snapScope.launch {
+                    val f = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { vm.saveSnapshot() }
+                    snapMsg = if (f != null) {
+                        context.getString(R.string.snapshot_ok, f.name)
+                    } else {
+                        context.getString(R.string.folder_no_access)
+                    }
+                }
+            },
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text(stringResource(R.string.snapshot_button)) }
+        snapMsg?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
 
         LockSection(ui, vm, auth)
 

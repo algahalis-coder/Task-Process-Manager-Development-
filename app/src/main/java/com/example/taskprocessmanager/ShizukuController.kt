@@ -48,6 +48,7 @@ class ShizukuController(context: Context) {
         synchronized(diagLines) {
             val t = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date())
             diagLines.addLast("$t $msg")
+            TechLog.write("[shizuku] $msg")
             while (diagLines.size > 90) diagLines.removeFirst()
             _diag.value = diagLines.joinToString("\n")
         }

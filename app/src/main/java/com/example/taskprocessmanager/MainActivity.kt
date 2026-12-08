@@ -55,6 +55,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        TechLog.installCrashHandler()
         auth = AuthController(this, vm)
         setContent {
             val ui by vm.state.collectAsStateWithLifecycle()
@@ -65,6 +66,7 @@ class MainActivity : ComponentActivity() {
             }
             MaterialTheme(colorScheme = if (dark) darkColorScheme() else lightColorScheme()) {
                 MonitorApp(vm, auth)
+                if (ui.restoreOffer) RestoreDialog(vm)
             }
         }
     }
@@ -95,6 +97,7 @@ class MainActivity : ComponentActivity() {
             KeepAliveService.start(this)
         }
         // Juga dipanggil saat kembali dari layar izin atau aplikasi Shizuku.
+        vm.checkRestore()
         vm.refreshRecentApps()
         vm.refreshShizuku()
         vm.refreshApps()

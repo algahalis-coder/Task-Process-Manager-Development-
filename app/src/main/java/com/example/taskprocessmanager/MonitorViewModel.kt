@@ -83,6 +83,8 @@ data class UiState(
     val customLabels: Map<String, String> = emptyMap(),
     /** Catatan "Informasi" buatan pengguna (kunci sama dengan customLabels). */
     val customInfo: Map<String, String> = emptyMap(),
+    /** Tawaran memulihkan data dari salinan di .lib32 (setelah pasang ulang). */
+    val restoreOffer: Boolean = false,
     /** Mode per paket (hanya yang bukan Normal). */
     val modes: Map<String, Int> = emptyMap(),
     /** Paket yang sedang disuspend di HP ini (dari sistem, termasuk yang dibekukan di luar daftar mode). */
@@ -102,6 +104,14 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
     private val settingsStore = SettingsStore(app)
     private val labelStore = LabelStore(app)
     private val infoStore = InfoStore(app)
+
+    /** Pemasangan baru: belum ada data privat sama sekali. Dihitung sebelum ada yang tersimpan. */
+    private val freshInstall: Boolean =
+        app.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE).all.isEmpty() &&
+            labelStore.load().isEmpty() && infoStore.load().isEmpty() &&
+            app.getSharedPreferences("modes", android.content.Context.MODE_PRIVATE).all.isEmpty()
+    private var restoreResolved = false
+    private var backupJob: Job? = null
     private val modeStore = ModeStore(app)
     private val selfPkg: String = app.packageName
     val resolver = AppResolver(app)
@@ -709,6 +719,7 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
                 st.copy(modes = m)
             }
             modeStore.save(_state.value.modes)
+            scheduleBackup()
 
             val note = if (failedSteps.isEmpty()) "" else "; " + str(R.string.log_mode_partial, failedSteps.joinToString(", "))
             addLog("MODE", if (failedSteps.isEmpty()) "OK" else "INFO", str(R.string.log_mode_ok, modeName, who) + note)
@@ -836,6 +847,7 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
             val n = st.copy(customLabels = labels, customInfo = infos)
             n.copy(processes = decorate(n.processes, n))
         }
+        scheduleBackup()
     }
 
     fun deleteDictEntry(key: String) = setDictEntry(key, "", "")
@@ -853,6 +865,7 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
             val n = st.copy(customLabels = map)
             n.copy(processes = decorate(n.processes, n))
         }
+        scheduleBackup()
     }
 
     // ---------------------------------------------------------------- log
@@ -922,6 +935,104 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
         val s = change(_state.value.settings)
         settingsStore.save(s)
         _state.update { it.copy(settings = s) }
+        scheduleBackup()
+    }
+
+    // ---------------------------------------------------------------- salinan database, snapshot, impor
+
+    /** Tulis salinan database ke .lib32/Database (ditunda 2 detik agar perubahan beruntun jadi satu tulisan). */
+    private fun scheduleBackup() {
+        backupJob?.cancel()
+        backupJob = viewModelScope.launch(Dispatchers.IO) {
+            delay(2000)
+            // Jangan menimpa salinan lama sebelum pengguna menjawab tawaran pemulihan.
+            if (freshInstall && !restoreResolved && BackupDb.exists()) return@launch
+            val st = _state.value
+            BackupDb.write(st.customLabels, st.customInfo, st.modes, st.settings)
+        }
+    }
+
+    /** Dipanggil saat layar dibuka: tawarkan pemulihan setelah pasang ulang bila salinan ditemukan. */
+    fun checkRestore() {
+        if (restoreResolved || _state.value.restoreOffer) {
+            if (restoreResolved && AppFolders.hasAccess() && !BackupDb.exists()) scheduleBackup()
+            return
+        }
+        if (!freshInstall) {
+            restoreResolved = true
+            if (AppFolders.hasAccess() && !BackupDb.exists()) scheduleBackup()
+            return
+        }
+        if (!AppFolders.hasAccess()) return
+        if (!BackupDb.exists()) {
+            restoreResolved = true
+            scheduleBackup()
+            return
+        }
+        _state.update { it.copy(restoreOffer = true) }
+    }
+
+    fun resolveRestore(accept: Boolean) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val d = if (accept) BackupDb.read() else null
+            if (d != null) {
+                labelStore.save(d.labels)
+                infoStore.save(d.info)
+                modeStore.save(d.modes)
+                val s = BackupDb.applyTo(_state.value.settings, d.settings)
+                settingsStore.save(s)
+                _state.update { st ->
+                    val n = st.copy(customLabels = d.labels, customInfo = d.info, modes = d.modes, settings = s, restoreOffer = false)
+                    n.copy(processes = decorate(n.processes, n))
+                }
+            } else {
+                _state.update { it.copy(restoreOffer = false) }
+            }
+            restoreResolved = true
+            scheduleBackup()
+        }
+    }
+
+    /** Simpan daftar proses saat ini ke snapshot/proses-*.txt. Hasil: berkas, atau null jika gagal. */
+    fun saveSnapshot(): java.io.File? {
+        if (!AppFolders.ensure(AppFolders.snapshot)) return null
+        return try {
+            val st = _state.value
+            val sb = StringBuilder()
+            sb.append("Task Process Manager snapshot ").append(AppFolders.stamp()).append('\n')
+            sb.append(android.os.Build.MANUFACTURER).append(' ').append(android.os.Build.MODEL)
+                .append(", Android ").append(android.os.Build.VERSION.RELEASE).append('\n')
+            sb.append("pid\tppid\tuid\tstate\tcpu%\trssKB\tthreads\tname\tlabel\n")
+            st.processes.filter { !it.isGroup }.sortedBy { it.pid }.forEach { p ->
+                sb.append(p.pid).append('\t').append(p.ppid).append('\t').append(p.uid).append('\t')
+                    .append(p.state).append('\t').append("%.1f".format(p.cpuPercent)).append('\t')
+                    .append(p.rssKb).append('\t').append(p.threads).append('\t')
+                    .append(p.name).append('\t').append(p.label ?: p.customLabel ?: "").append('\n')
+            }
+            java.io.File(AppFolders.snapshot, "proses-${AppFolders.stamp()}.txt").also { it.writeText(sb.toString()) }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /** Gabungkan entri kamus hasil impor; entri dengan target sama ditimpa. */
+    fun importDict(entries: List<DictFile.Entry>) {
+        val labels = _state.value.customLabels.toMutableMap()
+        val infos = _state.value.customInfo.toMutableMap()
+        for (e in entries) {
+            val d = e.desc.trim().take(MAX_LABEL_LENGTH)
+            val i = e.info.trim().take(MAX_INFO_LENGTH)
+            if (d.isEmpty() && i.isEmpty()) continue
+            if (d.isEmpty()) labels.remove(e.key) else labels[e.key] = d
+            if (i.isEmpty()) infos.remove(e.key) else infos[e.key] = i
+        }
+        labelStore.save(labels)
+        infoStore.save(infos)
+        _state.update { st ->
+            val n = st.copy(customLabels = labels, customInfo = infos)
+            n.copy(processes = decorate(n.processes, n))
+        }
+        scheduleBackup()
     }
 
     /** Baris pemutar suara aktif dari `dumpsys audio`, atau null jika Shizuku belum siap. */
