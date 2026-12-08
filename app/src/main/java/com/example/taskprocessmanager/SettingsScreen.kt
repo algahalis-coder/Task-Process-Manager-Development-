@@ -206,6 +206,22 @@ private fun SettingsMain(ui: UiState, vm: MonitorViewModel, auth: AuthController
         ) { Text(stringResource(R.string.snapshot_button)) }
         snapMsg?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
 
+        Header(stringResource(R.string.set_tmp))
+        var tmpCount by remember { mutableStateOf(LogRetention.count()) }
+        var tmpMsg by remember { mutableStateOf<String?>(null) }
+        Text(stringResource(R.string.set_tmp_note), style = MaterialTheme.typography.bodySmall)
+        Text(stringResource(R.string.tmp_count, tmpCount), style = MaterialTheme.typography.bodyMedium)
+        OutlinedButton(
+            onClick = {
+                val n = LogRetention.restoreAll()
+                tmpCount = LogRetention.count()
+                tmpMsg = context.getString(R.string.tmp_restored, n)
+            },
+            enabled = tmpCount > 0,
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text(stringResource(R.string.tmp_restore)) }
+        tmpMsg?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+
         LockSection(ui, vm, auth)
 
         Header(stringResource(R.string.set_modes))

@@ -13,11 +13,13 @@ import org.json.JSONObject
 /** Folder aplikasi di penyimpanan internal. Hanya ditulis bila izin Akses Semua Berkas diberikan. */
 object AppFolders {
     val root: File get() = File(Environment.getExternalStorageDirectory(), "Task Process Manager")
+    val log: File get() = File(root, "log")
     val snapshot: File get() = File(root, "snapshot")
     val kamus: File get() = File(root, ".kamus")
     val lib: File get() = File(root, ".lib32")
     val database: File get() = File(lib, "Database")
     val logs: File get() = File(lib, "logs")
+    val tmp: File get() = File(lib, "TMP")
 
     fun hasAccess(): Boolean = Environment.isExternalStorageManager()
 
@@ -197,5 +199,97 @@ object DictFile {
         }
     } catch (e: Exception) {
         null
+    }
+}
+
+/**
+ * Siklus hidup log lama (semua log): umur 30 hari -> pindah ke .lib32/TMP (tetap .txt/.log);
+ * 7 hari di TMP -> ekstensi jadi .tmp (isi tidak berubah); 14 hari di TMP -> dihapus.
+ * Hanya menyentuh berkas log milik aplikasi, dan hanya dipanggil saat aplikasi dibuka.
+ */
+object LogRetention {
+    private const val DAY = 86_400_000L
+    private const val MOVE_AFTER = 30 * DAY
+    private const val RENAME_AFTER = 7 * DAY
+    private const val DELETE_AFTER = 14 * DAY
+
+    private fun isActionLog(f: File) = f.isFile && f.name.startsWith("log-") && f.name.endsWith(".txt")
+    private fun isTechLog(f: File) = f.isFile && f.name.startsWith("tech") && f.name.endsWith(".log")
+
+    private fun uniqueTarget(dir: File, name: String): File {
+        var t = File(dir, name)
+        var n = 1
+        while (t.exists()) {
+            t = File(dir, name.substringBeforeLast('.') + "-$n." + name.substringAfterLast('.'))
+            n++
+        }
+        return t
+    }
+
+    fun run() {
+        try {
+            if (!AppFolders.hasAccess()) return
+            val now = System.currentTimeMillis()
+            // 1. Pindahkan log yang sudah lewat 30 hari ke TMP; hitungan TMP dimulai dari saat masuk.
+            val old = ArrayList<File>()
+            AppFolders.log.listFiles()?.filter { isActionLog(it) && now - it.lastModified() > MOVE_AFTER }?.let { old.addAll(it) }
+            AppFolders.logs.listFiles()?.filter { isTechLog(it) && now - it.lastModified() > MOVE_AFTER }?.let { old.addAll(it) }
+            if (old.isNotEmpty() && AppFolders.ensure(AppFolders.tmp)) {
+                for (f in old) {
+                    val t = uniqueTarget(AppFolders.tmp, f.name)
+                    if (f.renameTo(t)) t.setLastModified(now)
+                }
+            }
+            // 2. Berkas di TMP: 14 hari dihapus, 7 hari ganti ekstensi jadi .tmp.
+            AppFolders.tmp.listFiles()?.forEach { f ->
+                if (!f.isFile) return@forEach
+                val age = now - f.lastModified()
+                val known = f.name.endsWith(".txt") || f.name.endsWith(".log") || f.name.endsWith(".tmp")
+                if (!known) return@forEach
+                if (age >= DELETE_AFTER) {
+                    f.delete()
+                } else if (age >= RENAME_AFTER && !f.name.endsWith(".tmp")) {
+                    val target = File(AppFolders.tmp, f.name.substringBeforeLast('.') + ".tmp")
+                    if (!target.exists()) f.renameTo(target)
+                }
+            }
+        } catch (e: Exception) {
+            TechLog.write("Gagal merapikan log lama: ${e.message}")
+        }
+    }
+
+    fun count(): Int = try {
+        if (AppFolders.hasAccess()) AppFolders.tmp.listFiles()?.count { it.isFile } ?: 0 else 0
+    } catch (e: Exception) {
+        0
+    }
+
+    /** Kembalikan semua berkas TMP ke tempat asalnya (dikenali dari nama) dengan ekstensi semula. */
+    fun restoreAll(): Int {
+        var n = 0
+        try {
+            if (!AppFolders.hasAccess()) return 0
+            val now = System.currentTimeMillis()
+            AppFolders.tmp.listFiles()?.forEach { f ->
+                if (!f.isFile) return@forEach
+                val stem = f.name.substringBeforeLast('.')
+                val dest: File
+                val name: String
+                when {
+                    f.name.startsWith("log-") -> { dest = AppFolders.log; name = "$stem.txt" }
+                    f.name.startsWith("tech") -> { dest = AppFolders.logs; name = "$stem.log" }
+                    else -> return@forEach
+                }
+                if (!AppFolders.ensure(dest)) return@forEach
+                val t = uniqueTarget(dest, name)
+                if (f.renameTo(t)) {
+                    t.setLastModified(now)
+                    n++
+                }
+            }
+        } catch (e: Exception) {
+            TechLog.write("Gagal memulihkan dari TMP: ${e.message}")
+        }
+        return n
     }
 }

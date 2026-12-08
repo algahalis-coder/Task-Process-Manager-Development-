@@ -98,6 +98,7 @@ class MainActivity : ComponentActivity() {
         }
         // Juga dipanggil saat kembali dari layar izin atau aplikasi Shizuku.
         vm.checkRestore()
+        vm.runLogRetention()
         vm.refreshRecentApps()
         vm.refreshShizuku()
         vm.refreshApps()

@@ -118,6 +118,11 @@
     <string name="shizuku_failed_title">Shizuku did not respond</string>
     <string name="shizuku_failed_body">Shizuku is running and permission is granted, but its service did not start in time. Restart Shizuku, then tap Retry. If it keeps failing, copy the diagnosis below and send it to the developer.</string>
     <string name="retry">Retry</string>
+    <string name="set_tmp">Old logs (TMP)</string>
+    <string name="set_tmp_note">Logs older than 30 days move to TMP, become .tmp after 7 days and are deleted after 14 days. Until then you can restore them.</string>
+    <string name="tmp_count">%1$d file(s) in TMP</string>
+    <string name="tmp_restore">Restore from TMP</string>
+    <string name="tmp_restored">%1$d file(s) restored to the log folders.</string>
     <string name="dict_export">Export</string>
     <string name="dict_import">Import</string>
     <string name="dict_share">Share</string>

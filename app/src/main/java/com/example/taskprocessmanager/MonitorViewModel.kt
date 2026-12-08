@@ -972,6 +972,15 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(restoreOffer = true) }
     }
 
+    private var retentionDone = false
+
+    /** Rapikan log lama sekali per pembukaan aplikasi. */
+    fun runLogRetention() {
+        if (retentionDone) return
+        retentionDone = true
+        viewModelScope.launch(Dispatchers.IO) { LogRetention.run() }
+    }
+
     fun resolveRestore(accept: Boolean) {
         viewModelScope.launch(Dispatchers.IO) {
             val d = if (accept) BackupDb.read() else null

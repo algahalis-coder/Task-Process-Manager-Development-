@@ -118,6 +118,11 @@
     <string name="shizuku_failed_title">Shizuku tidak menjawab</string>
     <string name="shizuku_failed_body">Shizuku berjalan dan izin sudah diberikan, tetapi layanannya tidak mulai tepat waktu. Mulai ulang Shizuku, lalu ketuk Coba lagi. Kalau tetap gagal, salin diagnosis di bawah dan kirim ke pengembang.</string>
     <string name="retry">Coba lagi</string>
+    <string name="set_tmp">Log lama (TMP)</string>
+    <string name="set_tmp_note">Log yang lebih dari 30 hari dipindah ke TMP, jadi .tmp setelah 7 hari, dan dihapus setelah 14 hari. Selama belum terhapus, kamu bisa memulihkannya.</string>
+    <string name="tmp_count">%1$d berkas di TMP</string>
+    <string name="tmp_restore">Pulihkan dari TMP</string>
+    <string name="tmp_restored">%1$d berkas dipulihkan ke folder log.</string>
     <string name="dict_export">Ekspor</string>
     <string name="dict_import">Impor</string>
     <string name="dict_share">Bagikan</string>
