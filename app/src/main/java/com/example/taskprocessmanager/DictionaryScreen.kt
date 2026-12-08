@@ -188,13 +188,13 @@ private fun DictEntryDialog(
                 }
                 OutlinedTextField(
                     value = desc,
-                    onValueChange = { if (it.length <= MonitorViewModel.MAX_LABEL_LENGTH) desc = it },
+                    onValueChange = { if (it.length <= 40) desc = it },
                     singleLine = true,
                     label = { Text(stringResource(R.string.dict_desc)) },
                 )
                 OutlinedTextField(
                     value = info,
-                    onValueChange = { if (it.length <= MonitorViewModel.MAX_INFO_LENGTH) info = it },
+                    onValueChange = { if (it.length <= 300) info = it },
                     minLines = 2,
                     maxLines = 5,
                     label = { Text(stringResource(R.string.dict_info)) },
