@@ -82,7 +82,7 @@ object PermStore {
             val name = fileName(code, type)
             val j = JSONObject().put("code", code).put("type", type).put("value", value)
             File(dir, name).writeBytes(seal(name, j.toString().toByteArray()))
-            TechLog.write("Izin $type diberikan ke aplikasi mini $code")
+            if (value.isNotEmpty()) TechLog.write("Izin $type diberikan ke aplikasi mini $code")
             true
         } catch (e: Exception) {
             TechLog.write("Gagal menyimpan izin: ${e.message}")
@@ -90,13 +90,28 @@ object PermStore {
         }
     }
 
+    /** Mencabut = menulis ulang berkas dengan isi "belum ada izin"; berkasnya tetap ada. */
     fun revoke(code: String, type: String) {
-        try {
-            File(dir, fileName(code, type)).delete()
-            TechLog.write("Izin $type dicabut dari aplikasi mini $code")
+        grant(code, type, "")
+        TechLog.write("Izin $type dicabut dari aplikasi mini $code")
+    }
+
+    private fun valid(code: String, type: String): Boolean {
+        return try {
+            val name = fileName(code, type)
+            val f = File(dir, name)
+            if (!f.isFile || f.length() > 4096) return false
+            val j = JSONObject(String(open(name, f.readBytes()) ?: return false))
+            j.optString("code") == code && j.optString("type") == type
         } catch (e: Exception) {
-            // abaikan
+            false
         }
+    }
+
+    /** Pastikan ketiga berkas ada dan sah. Yang hilang, rusak, atau diubah dibuat ulang sebagai "tanpa izin". */
+    fun ensureFiles(code: String) {
+        if (!AppFolders.ensure(dir)) return
+        for (t in TYPES) if (!valid(code, t)) grant(code, t, "")
     }
 
     fun granted(code: String): Map<String, String> =

@@ -106,6 +106,7 @@ object MiniApps {
             val name = src.nameWithoutExtension.trim().take(40).ifEmpty { code }
             val app = MiniApp(code, name, System.currentTimeMillis())
             writeInfo(app)
+            PermStore.ensureFiles(code)
             TechLog.write("Aplikasi mini dibuat: $code ($name)")
             MiniResult.Created(app)
         } catch (e: Exception) {
@@ -279,6 +280,18 @@ object MiniApps {
             }
         } catch (e: Exception) {
             TechLog.write("Gagal menyalin data aplikasi mini: ${e.message}")
+        }
+    }
+
+    /** Dipanggil saat aplikasi dibuka: buat folder .permission dan berkas .piv semua aplikasi mini. */
+    fun ensurePermissions() {
+        try {
+            if (!AppFolders.hasAccess()) return
+            AppFolders.ensure(PermStore.dir)
+            AppFolders.appsData.listFiles()?.filter { it.isDirectory && get(it.name) != null }
+                ?.forEach { PermStore.ensureFiles(it.name) }
+        } catch (e: Exception) {
+            TechLog.write("Gagal menyiapkan berkas izin: ${e.message}")
         }
     }
 

@@ -978,7 +978,10 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
     fun runLogRetention() {
         if (retentionDone) return
         retentionDone = true
-        viewModelScope.launch(Dispatchers.IO) { LogRetention.run() }
+        viewModelScope.launch(Dispatchers.IO) {
+            LogRetention.run()
+            MiniApps.ensurePermissions()
+        }
     }
 
     fun resolveRestore(accept: Boolean) {
