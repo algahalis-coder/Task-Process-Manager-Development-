@@ -71,12 +71,38 @@ object MiniApps {
         null
     }
 
+    /** Nama: yang diketik pengguna > NameApp.web.cfg di paket > nama tersimpan (judul HTML / nama file). */
     fun get(code: String): MiniApp? = try {
         val j = JSONObject(File(dataDir(code), "info.json").readText())
-        MiniApp(code, j.optString("name", code), j.optLong("created"))
+        val stored = j.optString("name", code)
+        val name = if (j.optBoolean("renamed", false)) stored else (cfgName(code) ?: stored)
+        MiniApp(code, name, j.optLong("created"))
     } catch (e: Exception) {
         null
     }
+
+    private const val CFG_ENTRY = "Config/NameApp.web.cfg"
+
+    private fun parseCfgName(text: String): String? =
+        text.lineSequence().map { it.trim() }.firstOrNull { it.startsWith("name=") }
+            ?.removePrefix("name=")?.trim()?.take(40)?.ifEmpty { null }
+
+    private fun cfgName(code: String): String? {
+        return try {
+            if (!packFile(code).isFile) return null
+            java.util.zip.ZipFile(packFile(code)).use { z ->
+                val e = z.getEntry(CFG_ENTRY) ?: return null
+                if (e.size > 4096) return null
+                parseCfgName(String(z.getInputStream(e).use { it.readBytes() }))
+            }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    private fun htmlTitle(html: String): String? =
+        Regex("<title[^>]*>(.*?)</title>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)).find(html)
+            ?.groupValues?.get(1)?.replace(Regex("\\s+"), " ")?.trim()?.take(40)?.ifEmpty { null }
 
     fun list(): List<MiniApp> = try {
         if (!AppFolders.hasAccess()) emptyList()
@@ -86,8 +112,8 @@ object MiniApps {
         emptyList()
     }
 
-    private fun writeInfo(app: MiniApp) {
-        val j = JSONObject().put("code", app.code).put("name", app.name).put("created", app.created)
+    private fun writeInfo(app: MiniApp, renamed: Boolean = false) {
+        val j = JSONObject().put("code", app.code).put("name", app.name).put("created", app.created).put("renamed", renamed)
         File(dataDir(app.code), "info.json").writeText(j.toString())
     }
 
@@ -102,9 +128,10 @@ object MiniApps {
             if (!AppFolders.ensure(appDir(code))) return MiniResult.Failed
             AppFolders.ensure(PermStore.dir)
             ensureResourceDirs(code)
-            if (src.extension.equals("packhtml", true)) importPack(code, src) else buildPack(code, src)
+            val fileName = src.nameWithoutExtension.trim().take(40).ifEmpty { code }
+            if (src.extension.equals("packhtml", true)) importPack(code, src) else buildPack(code, src, fileName)
             if (!htmlFile(code).isFile) throw IllegalStateException("HTML kosong")
-            val name = src.nameWithoutExtension.trim().take(40).ifEmpty { code }
+            val name = cfgName(code) ?: fileName
             val app = MiniApp(code, name, System.currentTimeMillis())
             writeInfo(app)
             PermStore.ensureFiles(code)
@@ -155,7 +182,7 @@ object MiniApps {
         }
     }
 
-    private fun buildPack(code: String, src: File) {
+    private fun buildPack(code: String, src: File, fileName: String) {
         val root = src.canonicalFile.parentFile ?: throw IllegalStateException("tanpa folder")
         val main = src.canonicalFile
         val found = LinkedHashSet<File>()
@@ -194,6 +221,10 @@ object MiniApps {
                 f.inputStream().use { it.copyTo(z) }
                 z.closeEntry()
             }
+            val title = try { htmlTitle(main.readText(Charsets.UTF_8)) } catch (e: Exception) { null }
+            z.putNextEntry(java.util.zip.ZipEntry(CFG_ENTRY))
+            z.write("name=${title ?: fileName}\n".toByteArray())
+            z.closeEntry()
             z.putNextEntry(java.util.zip.ZipEntry("manifest.json"))
             z.write(JSONObject().put("entry", mainRel).put("map", map).toString().toByteArray())
             z.closeEntry()
@@ -295,7 +326,7 @@ object MiniApps {
             if (app == null || n.isEmpty()) {
                 false
             } else {
-                writeInfo(app.copy(name = n))
+                writeInfo(app.copy(name = n), true)
                 true
             }
         } catch (e: Exception) {
@@ -436,5 +467,51 @@ object MiniApps {
         d.setBounds(0, 0, w, h)
         d.draw(Canvas(bmp))
         return bmp
+    }
+
+    // ---- Pintasan layar utama ----
+
+    private fun shortcutId(code: String) = "mini-$code"
+
+    private fun shortcutInfo(ctx: Context, app: MiniApp): android.content.pm.ShortcutInfo {
+        val intent = Intent(ctx, MiniAppActivity::class.java)
+            .setAction(Intent.ACTION_VIEW)
+            .setData(Uri.parse("$SCHEME://${app.code}"))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_DOCUMENT or Intent.FLAG_ACTIVITY_NEW_TASK)
+        return android.content.pm.ShortcutInfo.Builder(ctx, shortcutId(app.code))
+            .setShortLabel(app.name.take(12))
+            .setLongLabel(app.name)
+            .setIcon(android.graphics.drawable.Icon.createWithBitmap(icon(ctx, app.code)))
+            .setIntent(intent)
+            .build()
+    }
+
+    /** Minta Android menambahkan pintasan; False bila launcher tidak mendukung. */
+    fun pinShortcut(ctx: Context, app: MiniApp): Boolean {
+        return try {
+            val sm = ctx.getSystemService(android.content.pm.ShortcutManager::class.java)
+            if (sm == null || !sm.isRequestPinShortcutSupported) false
+            else sm.requestPinShortcut(shortcutInfo(ctx, app), null)
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    /** Samakan pintasan yang sudah terpasang: nama baru, aktif bila aplikasinya ada, nonaktif bila sudah dihapus. */
+    fun syncShortcuts(ctx: Context) {
+        try {
+            val sm = ctx.getSystemService(android.content.pm.ShortcutManager::class.java) ?: return
+            val apps = list().associateBy { shortcutId(it.code) }
+            val pinned = sm.pinnedShortcuts.filter { it.id.startsWith("mini-") }
+            val live = pinned.filter { it.id in apps }
+            if (live.isNotEmpty()) {
+                sm.enableShortcuts(live.map { it.id })
+                sm.updateShortcuts(live.map { shortcutInfo(ctx, apps.getValue(it.id)) })
+            }
+            val gone = pinned.filter { it.id !in apps }.map { it.id }
+            if (gone.isNotEmpty()) sm.disableShortcuts(gone, ctx.getString(R.string.mini_gone))
+        } catch (e: Exception) {
+            // pintasan tidak boleh mengganggu aplikasi
+        }
     }
 }

@@ -140,6 +140,11 @@
     <string name="mini_revoke">Cabut</string>
     <string name="mini_cache">Cache: %1$s</string>
     <string name="mini_cache_clear">Hapus cache</string>
+    <string name="mini_info">Info</string>
+    <string name="mini_pin">Pintasan layar utama</string>
+    <string name="mini_pin_add">Tambah</string>
+    <string name="mini_pin_unsupported">Launcher HP-mu tidak mendukung pintasan.</string>
+    <string name="mini_gone">Aplikasi ini sudah dihapus.</string>
     <string name="mini_allow">Izinkan</string>
     <string name="mini_deny">Tolak</string>
     <string name="mini_perm_internet_q">Izinkan \"%1$s\" mengakses situs %2$s? Hanya situs ini, lewat HTTPS.</string>

@@ -113,7 +113,11 @@ class MiniAppActivity : ComponentActivity() {
         val app = if (code.matches(Regex("[A-Z0-9]{6}"))) MiniApps.get(code) else null
         val html = if (app != null) MiniApps.readHtml(code) else null
         if (app == null || html == null) {
-            showMessage(getString(R.string.mini_load_fail))
+            showMessage(getString(if (code.matches(Regex("[A-Z0-9]{6}")) && app == null) R.string.mini_gone else R.string.mini_load_fail))
+            return
+        }
+        if (MiniApps.runningCount(this) > MiniApps.MAX_RUNNING) {
+            showMessage(getString(R.string.mini_too_many))
             return
         }
         appName = app.name

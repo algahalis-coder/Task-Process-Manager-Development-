@@ -140,6 +140,11 @@
     <string name="mini_revoke">Revoke</string>
     <string name="mini_cache">Cache: %1$s</string>
     <string name="mini_cache_clear">Clear cache</string>
+    <string name="mini_info">Info</string>
+    <string name="mini_pin">Home screen shortcut</string>
+    <string name="mini_pin_add">Add</string>
+    <string name="mini_pin_unsupported">Your launcher does not support shortcuts.</string>
+    <string name="mini_gone">This app has been deleted.</string>
     <string name="mini_allow">Allow</string>
     <string name="mini_deny">Deny</string>
     <string name="mini_perm_internet_q">Allow \"%1$s\" to access the site %2$s? Only this site, over HTTPS.</string>

@@ -43,7 +43,10 @@ fun MiniAppsScreen() {
     val ctx = LocalContext.current
     var refresh by remember { mutableIntStateOf(0) }
     val items by produceState<List<MiniItem>?>(null, refresh) {
-        value = withContext(Dispatchers.IO) { MiniApps.list().map { MiniItem(it, MiniApps.icon(ctx, it.code), PermStore.granted(it.code), MiniApps.cacheSize(it.code)) } }
+        value = withContext(Dispatchers.IO) {
+            MiniApps.syncShortcuts(ctx)
+            MiniApps.list().map { MiniItem(it, MiniApps.icon(ctx, it.code), PermStore.granted(it.code), MiniApps.cacheSize(it.code)) }
+        }
     }
     var renaming by remember { mutableStateOf<MiniApp?>(null) }
     var deleting by remember { mutableStateOf<MiniApp?>(null) }
@@ -83,7 +86,7 @@ fun MiniAppsScreen() {
                             }) { Text(stringResource(R.string.mini_open)) }
                             OutlinedButton(onClick = { renaming = it.app }) { Text(stringResource(R.string.mini_rename)) }
                             OutlinedButton(onClick = { permFor = it.app }) {
-                                Text(stringResource(R.string.mini_perm_title) + if (it.perms.isNotEmpty()) " (${it.perms.size})" else "")
+                                Text(stringResource(R.string.mini_info) + if (it.perms.isNotEmpty()) " (${it.perms.size})" else "")
                             }
                             OutlinedButton(onClick = { deleting = it.app }) { Text(stringResource(R.string.delete)) }
                         }
@@ -118,6 +121,11 @@ fun MiniAppsScreen() {
             app, cur, cacheBytes,
             onRevoke = { PermStore.revoke(app.code, it); refresh++ },
             onClearCache = { MiniApps.clearCache(app.code); refresh++ },
+            onPin = {
+                if (!MiniApps.pinShortcut(ctx, app)) {
+                    Toast.makeText(ctx, ctx.getString(R.string.mini_pin_unsupported), Toast.LENGTH_LONG).show()
+                }
+            },
             onClose = { permFor = null },
         )
     }
@@ -145,12 +153,13 @@ private fun PermDialog(
     cacheBytes: Long,
     onRevoke: (String) -> Unit,
     onClearCache: () -> Unit,
+    onPin: () -> Unit,
     onClose: () -> Unit,
 ) {
     val ctx = LocalContext.current
     AlertDialog(
         onDismissRequest = onClose,
-        title = { Text(stringResource(R.string.mini_perm_title) + " – " + app.name) },
+        title = { Text(stringResource(R.string.mini_info) + " – " + app.name) },
         text = {
             Column {
                 if (perms.isEmpty()) Text(stringResource(R.string.mini_perm_none))
@@ -168,6 +177,10 @@ private fun PermDialog(
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
+                    Text(stringResource(R.string.mini_pin), modifier = Modifier.weight(1f))
+                    TextButton(onClick = onPin) { Text(stringResource(R.string.mini_pin_add)) }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         stringResource(R.string.mini_cache, android.text.format.Formatter.formatShortFileSize(ctx, cacheBytes)),
                         modifier = Modifier.weight(1f),
