@@ -35,7 +35,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-private class MiniItem(val app: MiniApp, val icon: android.graphics.Bitmap, val perms: Map<String, String>)
+private class MiniItem(val app: MiniApp, val icon: android.graphics.Bitmap, val perms: Map<String, String>, val cache: Long)
 
 /** Daftar Aplikasi Mini: Buka, Ubah nama, Hapus (dipindah ke TMP, bisa dipulihkan). */
 @Composable
@@ -43,7 +43,7 @@ fun MiniAppsScreen() {
     val ctx = LocalContext.current
     var refresh by remember { mutableIntStateOf(0) }
     val items by produceState<List<MiniItem>?>(null, refresh) {
-        value = withContext(Dispatchers.IO) { MiniApps.list().map { MiniItem(it, MiniApps.icon(ctx, it.code), PermStore.granted(it.code)) } }
+        value = withContext(Dispatchers.IO) { MiniApps.list().map { MiniItem(it, MiniApps.icon(ctx, it.code), PermStore.granted(it.code), MiniApps.cacheSize(it.code)) } }
     }
     var renaming by remember { mutableStateOf<MiniApp?>(null) }
     var deleting by remember { mutableStateOf<MiniApp?>(null) }
@@ -113,7 +113,13 @@ fun MiniAppsScreen() {
     }
     permFor?.let { app ->
         val cur = list?.firstOrNull { it.app.code == app.code }?.perms ?: emptyMap()
-        PermDialog(app, cur, onRevoke = { PermStore.revoke(app.code, it); refresh++ }, onClose = { permFor = null })
+        val cacheBytes = list?.firstOrNull { it.app.code == app.code }?.cache ?: 0L
+        PermDialog(
+            app, cur, cacheBytes,
+            onRevoke = { PermStore.revoke(app.code, it); refresh++ },
+            onClearCache = { MiniApps.clearCache(app.code); refresh++ },
+            onClose = { permFor = null },
+        )
     }
     deleting?.let { app ->
         AlertDialog(
@@ -133,7 +139,15 @@ fun MiniAppsScreen() {
 }
 
 @Composable
-private fun PermDialog(app: MiniApp, perms: Map<String, String>, onRevoke: (String) -> Unit, onClose: () -> Unit) {
+private fun PermDialog(
+    app: MiniApp,
+    perms: Map<String, String>,
+    cacheBytes: Long,
+    onRevoke: (String) -> Unit,
+    onClearCache: () -> Unit,
+    onClose: () -> Unit,
+) {
+    val ctx = LocalContext.current
     AlertDialog(
         onDismissRequest = onClose,
         title = { Text(stringResource(R.string.mini_perm_title) + " – " + app.name) },
@@ -152,6 +166,13 @@ private fun PermDialog(app: MiniApp, perms: Map<String, String>, onRevoke: (Stri
                         )
                         TextButton(onClick = { onRevoke(type) }) { Text(stringResource(R.string.mini_revoke)) }
                     }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
+                    Text(
+                        stringResource(R.string.mini_cache, android.text.format.Formatter.formatShortFileSize(ctx, cacheBytes)),
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = onClearCache, enabled = cacheBytes > 0) { Text(stringResource(R.string.mini_cache_clear)) }
                 }
             }
         },

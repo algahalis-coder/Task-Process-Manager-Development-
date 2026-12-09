@@ -138,6 +138,8 @@
     <string name="mini_perm_media">File yang dipilih</string>
     <string name="mini_perm_retry">Izin diberikan. Tekan tombolnya sekali lagi.</string>
     <string name="mini_revoke">Cabut</string>
+    <string name="mini_cache">Cache: %1$s</string>
+    <string name="mini_cache_clear">Hapus cache</string>
     <string name="mini_allow">Izinkan</string>
     <string name="mini_deny">Tolak</string>
     <string name="mini_perm_internet_q">Izinkan \"%1$s\" mengakses situs %2$s? Hanya situs ini, lewat HTTPS.</string>

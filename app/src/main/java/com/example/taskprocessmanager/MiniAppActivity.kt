@@ -216,8 +216,20 @@ class MiniAppActivity : ComponentActivity() {
                         val e = MiniApps.packEntry(code, path)
                         return if (e != null) WebResourceResponse(e.second, "utf-8", ByteArrayInputStream(e.first)) else notFound()
                     }
+                    val https = u.scheme == "https" && !u.host.isNullOrEmpty()
+                    // Halaman situs yang diizinkan sedang tampil: sumber daya pendukung (gambar, font, CSS, skrip)
+                    // dari host lain ikut diizinkan; yang statis disimpan di Resource/.
+                    if (!request.isForMainFrame && !trusted && https) {
+                        if (request.method == "GET") {
+                            val kind = MiniCache.kindFor(u, request.requestHeaders["Accept"])
+                            if (kind != null) {
+                                MiniCache.serve(code, u.toString(), request.requestHeaders, kind)?.let { return it }
+                            }
+                        }
+                        return null
+                    }
                     if (isLocal(u) || isAllowedExternal(u)) return null
-                    if (u.scheme == "https" && !u.host.isNullOrEmpty()) askInternet(u.host!!, null, request.isForMainFrame)
+                    if (https) askInternet(u.host!!, null, request.isForMainFrame)
                     return WebResourceResponse("text/plain", "utf-8", 403, "Blocked", emptyMap(), ByteArrayInputStream(ByteArray(0)))
                 }
 
@@ -334,7 +346,7 @@ class MiniAppActivity : ComponentActivity() {
         private val dir: File get() = MiniApps.dataDir(code)
 
         private fun file(name: String): File? =
-            if (trusted && nameOk.matches(name) && name != "info.json" && name != "App" && !name.startsWith(".")) File(dir, name)
+            if (trusted && nameOk.matches(name) && name != "info.json" && name != "App" && name != "Resource" && !name.startsWith(".")) File(dir, name)
             else null
 
         @JavascriptInterface

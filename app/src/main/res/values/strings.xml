@@ -138,6 +138,8 @@
     <string name="mini_perm_media">Chosen files (picker)</string>
     <string name="mini_perm_retry">Permission granted. Tap the button again.</string>
     <string name="mini_revoke">Revoke</string>
+    <string name="mini_cache">Cache: %1$s</string>
+    <string name="mini_cache_clear">Clear cache</string>
     <string name="mini_allow">Allow</string>
     <string name="mini_deny">Deny</string>
     <string name="mini_perm_internet_q">Allow \"%1$s\" to access the site %2$s? Only this site, over HTTPS.</string>

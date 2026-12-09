@@ -101,6 +101,7 @@ object MiniApps {
             code = newCode()
             if (!AppFolders.ensure(appDir(code))) return MiniResult.Failed
             AppFolders.ensure(PermStore.dir)
+            ensureResourceDirs(code)
             if (src.extension.equals("packhtml", true)) importPack(code, src) else buildPack(code, src)
             if (!htmlFile(code).isFile) throw IllegalStateException("HTML kosong")
             val name = src.nameWithoutExtension.trim().take(40).ifEmpty { code }
@@ -120,6 +121,14 @@ object MiniApps {
 
     private val refAttr = Regex("""\b(?:src|href|poster|data-src)\s*=\s*["']([^"'#?]+)""", RegexOption.IGNORE_CASE)
     private val cssRef = Regex("""url\(\s*["']?([^"')#?]+)|@import\s+["']([^"'#?]+)""", RegexOption.IGNORE_CASE)
+    // Nama berkas yang tampak seperti path (juga yang dipanggil lewat JS: fetch, import, new Audio, dll.)
+    private val tokenRef = Regex(
+        """[\w\-./%]+\.(?:js|mjs|css|json|xml|ya?ml|toml|ini|csv|txt|html?|png|jpe?g|gif|webp|svg|ico|avif|bmp|mp3|wav|ogg|m4a|aac|flac|mp4|webm|mov|woff2?|ttf|otf|eot|pdf|wasm)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val configExt = setOf("json", "xml", "yaml", "yml", "toml", "ini", "csv", "txt")
+    private val textExt = setOf("html", "htm", "css", "js", "mjs")
+    private const val MAX_SCAN = 3L * 1024 * 1024
 
     private fun localRef(base: File, root: File, ref: String): File? {
         val r = ref.trim()
@@ -135,6 +144,17 @@ object MiniApps {
         }
     }
 
+    /** Lokasi di dalam paket: HTML di akar, Script/, Style/, Config/, Asset/ (subfolder asli dipertahankan). */
+    private fun packPath(rel: String): String {
+        return when (rel.substringAfterLast('.', "").lowercase()) {
+            "html", "htm" -> rel
+            "js", "mjs" -> "Script/$rel"
+            "css" -> "Style/$rel"
+            in configExt -> "Config/$rel"
+            else -> "Asset/$rel"
+        }
+    }
+
     private fun buildPack(code: String, src: File) {
         val root = src.canonicalFile.parentFile ?: throw IllegalStateException("tanpa folder")
         val main = src.canonicalFile
@@ -147,23 +167,36 @@ object MiniApps {
             if (!found.add(f)) continue
             total += f.length()
             if (total > MAX_PACK) throw IllegalStateException("paket terlalu besar")
-            val ext = f.extension.lowercase()
-            if (ext == "html" || ext == "htm" || ext == "css") {
+            if (f.extension.lowercase() in textExt && f.length() <= MAX_SCAN) {
                 val text = f.readText(Charsets.UTF_8)
-                val refs = if (ext == "css") cssRef.findAll(text).map { it.groupValues[1].ifEmpty { it.groupValues[2] } }
-                else refAttr.findAll(text).map { it.groupValues[1] }
-                for (r in refs) localRef(f.parentFile ?: root, root, r)?.let { if (it !in found) queue.add(it) }
+                val refs = ArrayList<String>()
+                cssRef.findAll(text).forEach { refs.add(it.groupValues[1].ifEmpty { it.groupValues[2] }) }
+                refAttr.findAll(text).forEach { refs.add(it.groupValues[1]) }
+                tokenRef.findAll(text).forEach { refs.add(it.value) }
+                for (r in refs) {
+                    // relatif terhadap berkas itu, lalu terhadap halaman utama (cara JS memanggil)
+                    val hit = localRef(f.parentFile ?: root, root, r) ?: localRef(root, root, r)
+                    if (hit != null && hit !in found) queue.add(hit)
+                }
             }
         }
         val rootPath = root.canonicalPath
         fun rel(f: File) = f.path.removePrefix(rootPath).trimStart(File.separatorChar).replace(File.separatorChar, '/')
+        val mainRel = rel(main)
+        val map = JSONObject()
         java.util.zip.ZipOutputStream(packFile(code).outputStream().buffered()).use { z ->
-            z.setComment(rel(main))
+            z.setComment(mainRel)
             for (f in found) {
-                z.putNextEntry(java.util.zip.ZipEntry(rel(f)))
+                val r = rel(f)
+                val target = packPath(r)
+                if (target != r) map.put(r, target)
+                z.putNextEntry(java.util.zip.ZipEntry(target))
                 f.inputStream().use { it.copyTo(z) }
                 z.closeEntry()
             }
+            z.putNextEntry(java.util.zip.ZipEntry("manifest.json"))
+            z.write(JSONObject().put("entry", mainRel).put("map", map).toString().toByteArray())
+            z.closeEntry()
         }
         main.copyTo(htmlFile(code), overwrite = true)
     }
@@ -173,12 +206,41 @@ object MiniApps {
         java.util.zip.ZipFile(packFile(code)).use { z ->
             val names = z.entries().asSequence().map { it.name }.toList()
             if (names.any { it.contains("..") || it.startsWith("/") }) throw IllegalStateException("paket tidak sah")
-            val entry = z.comment?.takeIf { z.getEntry(it) != null }
+            val manifest = readManifest(z)
+            val entry = manifest?.let { (m, map) -> map[m] ?: m }?.takeIf { z.getEntry(it) != null }
+                ?: z.comment?.takeIf { z.getEntry(it) != null }
+                ?: names.firstOrNull { !it.contains('/') && (it.endsWith(".html", true) || it.endsWith(".htm", true)) }
                 ?: names.firstOrNull { it.endsWith(".html", true) || it.endsWith(".htm", true) }
                 ?: throw IllegalStateException("tanpa HTML")
             val e = z.getEntry(entry)
             if (e.size > MAX_PACK) throw IllegalStateException("HTML terlalu besar")
             z.getInputStream(e).use { i -> htmlFile(code).outputStream().use { o -> i.copyTo(o) } }
+        }
+    }
+
+    /** (nama HTML utama, peta lokasi asli -> lokasi di paket) dari manifest.json; null untuk paket lama. */
+    private fun readManifest(z: java.util.zip.ZipFile): Pair<String, Map<String, String>>? {
+        return try {
+            val e = z.getEntry("manifest.json") ?: return null
+            val j = JSONObject(String(z.getInputStream(e).use { it.readBytes() }))
+            val m = HashMap<String, String>()
+            val mj = j.optJSONObject("map")
+            mj?.keys()?.forEach { k -> m[k] = mj.getString(k) }
+            j.optString("entry") to m
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    private val manifestCache = HashMap<String, Pair<Long, Map<String, String>>>()
+
+    private fun manifestMap(code: String, z: java.util.zip.ZipFile): Map<String, String> {
+        val stamp = packFile(code).lastModified()
+        synchronized(manifestCache) {
+            manifestCache[code]?.let { if (it.first == stamp) return it.second }
+            val m = readManifest(z)?.second ?: emptyMap()
+            manifestCache[code] = stamp to m
+            return m
         }
     }
 
@@ -188,7 +250,8 @@ object MiniApps {
             val p = path.trimStart('/')
             if (p.isEmpty() || p.contains("..") || !packFile(code).isFile) return null
             java.util.zip.ZipFile(packFile(code)).use { z ->
-                val e = z.getEntry(p) ?: return null
+                val dest = manifestMap(code, z)[p] ?: p
+                val e = z.getEntry(dest) ?: return null
                 if (e.isDirectory || e.size > MAX_PACK) return null
                 val bytes = z.getInputStream(e).use { it.readBytes() }
                 val ext = p.substringAfterLast('.', "").lowercase()
@@ -198,6 +261,30 @@ object MiniApps {
             }
         } catch (e: Exception) {
             null
+        }
+    }
+
+    // ---- Resource: cache sumber daya dari internet (Asset/Style/Script), terpisah dari App/ ----
+
+    fun resourceDir(code: String) = File(dataDir(code), "Resource")
+
+    fun ensureResourceDirs(code: String) {
+        for (d in listOf("Asset", "Style", "Script")) AppFolders.ensure(File(resourceDir(code), d))
+    }
+
+    fun cacheSize(code: String): Long = try {
+        resourceDir(code).walkTopDown().filter { it.isFile }.sumOf { it.length() }
+    } catch (e: Exception) {
+        0L
+    }
+
+    fun clearCache(code: String) {
+        try {
+            for (d in listOf("Asset", "Style", "Script")) {
+                File(resourceDir(code), d).listFiles()?.forEach { it.delete() }
+            }
+        } catch (e: Exception) {
+            // abaikan
         }
     }
 
@@ -268,7 +355,7 @@ object MiniApps {
             val src = dataDir(code)
             if (!src.isDirectory) return
             val appPath = appDir(code).path
-            val files = src.walkTopDown().filter { it.isFile && !it.path.startsWith(appPath) }.toList()
+            val files = src.walkTopDown().filter { it.isFile && !it.path.startsWith(appPath) && !it.path.startsWith(resourceDir(code).path) }.toList()
             if (files.sumOf { it.length() } > MIRROR_CAP) return
             val dst = mirrorDir(code)
             if (!AppFolders.ensure(dst)) return
@@ -289,7 +376,7 @@ object MiniApps {
             if (!AppFolders.hasAccess()) return
             AppFolders.ensure(PermStore.dir)
             AppFolders.appsData.listFiles()?.filter { it.isDirectory && get(it.name) != null }
-                ?.forEach { PermStore.ensureFiles(it.name) }
+                ?.forEach { PermStore.ensureFiles(it.name); ensureResourceDirs(it.name) }
         } catch (e: Exception) {
             TechLog.write("Gagal menyiapkan berkas izin: ${e.message}")
         }
