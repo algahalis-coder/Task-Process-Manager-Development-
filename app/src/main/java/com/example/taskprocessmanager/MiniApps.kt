@@ -80,7 +80,7 @@ object MiniApps {
 
     fun list(): List<MiniApp> = try {
         if (!AppFolders.hasAccess()) emptyList()
-        else AppFolders.appsData.listFiles()?.filter { it.isDirectory }
+        else AppFolders.also { it.ensure(PermStore.dir) }.appsData.listFiles()?.filter { it.isDirectory }
             ?.mapNotNull { migrate(it.name); get(it.name) }?.sortedBy { it.created } ?: emptyList()
     } catch (e: Exception) {
         emptyList()
@@ -100,6 +100,7 @@ object MiniApps {
             if (!AppFolders.ensure(AppFolders.apps) || !AppFolders.ensure(AppFolders.appsData)) return MiniResult.Failed
             code = newCode()
             if (!AppFolders.ensure(appDir(code))) return MiniResult.Failed
+            AppFolders.ensure(PermStore.dir)
             if (src.extension.equals("packhtml", true)) importPack(code, src) else buildPack(code, src)
             if (!htmlFile(code).isFile) throw IllegalStateException("HTML kosong")
             val name = src.nameWithoutExtension.trim().take(40).ifEmpty { code }
