@@ -5,7 +5,9 @@ import android.app.AlertDialog
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
+import android.view.View
 import android.view.ViewGroup
+import android.view.WindowInsetsController
 import android.view.WindowInsets
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
@@ -56,6 +58,34 @@ class MiniAppActivity : ComponentActivity() {
     }
     private val pickMany = registerForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(20)) { l ->
         deliverMedia(l)
+    }
+
+    private var rootView: FrameLayout? = null
+    private var customView: View? = null
+    private var customCb: android.webkit.WebChromeClient.CustomViewCallback? = null
+
+    /** Layar penuh dari HTML (tombol layar penuh video, requestFullscreen). Keluar lewat Kembali. */
+    private fun setFullscreen(on: Boolean) {
+        window.insetsController?.let {
+            if (on) {
+                it.hide(WindowInsets.Type.systemBars())
+                it.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            } else {
+                it.show(WindowInsets.Type.systemBars())
+            }
+        }
+        requestedOrientation = if (on) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
+        else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+    }
+
+    private fun exitFullscreen() {
+        val v = customView ?: return
+        rootView?.removeView(v)
+        customView = null
+        customCb?.onCustomViewHidden()
+        customCb = null
+        web?.visibility = View.VISIBLE
+        setFullscreen(false)
     }
 
     private var chooser: android.webkit.ValueCallback<Array<Uri>>? = null
@@ -113,6 +143,23 @@ class MiniAppActivity : ComponentActivity() {
             }
             wv.addJavascriptInterface(Bridge(), "TPM")
             wv.webChromeClient = object : android.webkit.WebChromeClient() {
+                override fun onShowCustomView(view: View, callback: CustomViewCallback) {
+                    if (customView != null) {
+                        callback.onCustomViewHidden()
+                        return
+                    }
+                    customView = view
+                    customCb = callback
+                    view.setBackgroundColor(Color.BLACK)
+                    rootView?.addView(view, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                    web?.visibility = View.INVISIBLE
+                    setFullscreen(true)
+                }
+
+                override fun onHideCustomView() {
+                    exitFullscreen()
+                }
+
                 override fun onShowFileChooser(
                     view: WebView,
                     callback: android.webkit.ValueCallback<Array<Uri>>,
@@ -178,6 +225,7 @@ class MiniAppActivity : ComponentActivity() {
                     WebResourceResponse("text/plain", "utf-8", 404, "Not Found", emptyMap(), ByteArrayInputStream(ByteArray(0)))
             }
             val root = FrameLayout(this)
+            rootView = root
             root.setBackgroundColor(Color.WHITE)
             root.addView(wv, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
             root.setOnApplyWindowInsetsListener { v, ins ->
@@ -188,7 +236,7 @@ class MiniAppActivity : ComponentActivity() {
             setContentView(root)
             onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
                 override fun handleOnBackPressed() {
-                    if (wv.canGoBack()) wv.goBack() else finish()
+                    if (customView != null) exitFullscreen() else if (wv.canGoBack()) wv.goBack() else finish()
                 }
             })
             wv.loadDataWithBaseURL("https://$LOCAL/", withCsp(html), "text/html", "utf-8", null)
