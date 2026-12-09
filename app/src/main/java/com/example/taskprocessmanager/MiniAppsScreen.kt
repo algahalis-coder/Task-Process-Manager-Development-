@@ -1,0 +1,125 @@
+package com.example.taskprocessmanager
+
+import android.widget.Toast
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+private class MiniItem(val app: MiniApp, val icon: android.graphics.Bitmap)
+
+/** Daftar Aplikasi Mini: Buka, Ubah nama, Hapus (dipindah ke TMP, bisa dipulihkan). */
+@Composable
+fun MiniAppsScreen() {
+    val ctx = LocalContext.current
+    var refresh by remember { mutableIntStateOf(0) }
+    val items by produceState<List<MiniItem>?>(null, refresh) {
+        value = withContext(Dispatchers.IO) { MiniApps.list().map { MiniItem(it, MiniApps.icon(ctx, it.code)) } }
+    }
+    var renaming by remember { mutableStateOf<MiniApp?>(null) }
+    var deleting by remember { mutableStateOf<MiniApp?>(null) }
+    val list = items
+
+    Column(Modifier.fillMaxWidth()) {
+        Text(
+            stringResource(R.string.mini_note),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(16.dp),
+        )
+        when {
+            list == null -> Text(stringResource(R.string.loading_data), modifier = Modifier.padding(16.dp))
+            list.isEmpty() -> Text(stringResource(R.string.mini_empty), modifier = Modifier.padding(16.dp))
+            else -> LazyColumn(Modifier.fillMaxWidth()) {
+                items(list, key = { it.app.code }) { it ->
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Image(it.icon.asImageBitmap(), contentDescription = null, modifier = Modifier.size(40.dp))
+                            Spacer(Modifier.width(12.dp))
+                            Column {
+                                Text(it.app.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1)
+                                Text(
+                                    it.app.code,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
+                            Button(onClick = {
+                                if (!MiniApps.launch(ctx, it.app)) {
+                                    Toast.makeText(ctx, ctx.getString(R.string.mini_too_many), Toast.LENGTH_LONG).show()
+                                }
+                            }) { Text(stringResource(R.string.mini_open)) }
+                            OutlinedButton(onClick = { renaming = it.app }) { Text(stringResource(R.string.mini_rename)) }
+                            OutlinedButton(onClick = { deleting = it.app }) { Text(stringResource(R.string.delete)) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    renaming?.let { app ->
+        var text by remember(app.code) { mutableStateOf(app.name) }
+        AlertDialog(
+            onDismissRequest = { renaming = null },
+            title = { Text(stringResource(R.string.mini_rename)) },
+            text = {
+                OutlinedTextField(text, { text = it.take(40) }, singleLine = true, label = { Text(stringResource(R.string.mini_name)) })
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    MiniApps.rename(app.code, text)
+                    renaming = null
+                    refresh++
+                }) { Text(stringResource(R.string.save)) }
+            },
+            dismissButton = { TextButton(onClick = { renaming = null }) { Text(stringResource(R.string.close)) } },
+        )
+    }
+    deleting?.let { app ->
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            title = { Text(stringResource(R.string.delete)) },
+            text = { Text(stringResource(R.string.mini_delete_q, app.name)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    MiniApps.delete(app.code)
+                    deleting = null
+                    refresh++
+                }) { Text(stringResource(R.string.delete)) }
+            },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text(stringResource(R.string.close)) } },
+        )
+    }
+}

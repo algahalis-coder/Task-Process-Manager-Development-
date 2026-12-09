@@ -77,6 +77,10 @@ fun PerformanceScreen(ui: UiState, vm: MonitorViewModel) {
                         text = { Text(stringResource(R.string.about_title)) },
                         onClick = { page = 3; menu = false },
                     )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.mini_title)) },
+                        onClick = { page = 4; menu = false },
+                    )
                 }
             }
         }
@@ -85,6 +89,7 @@ fun PerformanceScreen(ui: UiState, vm: MonitorViewModel) {
                 when (page) {
                     1 -> stringResource(R.string.audio_io_title) + " › " + stringResource(R.string.audio_out)
                     2 -> stringResource(R.string.audio_io_title) + " › " + stringResource(R.string.audio_in)
+                    4 -> stringResource(R.string.mini_title)
                     else -> stringResource(R.string.about_title)
                 },
                 style = MaterialTheme.typography.titleSmall,
@@ -95,6 +100,7 @@ fun PerformanceScreen(ui: UiState, vm: MonitorViewModel) {
             0 -> PerformanceOverview(ui)
             1 -> AudioScreen(ui, vm)
             2 -> AudioInputScreen(ui, vm)
+            4 -> MiniAppsScreen()
             else -> AboutPhoneScreen()
         }
     }

@@ -62,6 +62,7 @@ import java.io.File
 import java.text.DateFormat
 import java.util.Date
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private const val STORAGE_ROOT = "/storage/emulated/0"
@@ -369,6 +370,7 @@ private class Listing(val entries: List<FileEntry>?)
 @Composable
 private fun FolderListing(path: String, onEnter: (String) -> Unit, onOpenInFm: (String) -> Unit) {
     val ctx = LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     val listing by produceState<Listing?>(null, path) {
         value = null
         value = withContext(Dispatchers.IO) { Listing(listFolder(File(path))) }
@@ -396,6 +398,20 @@ private fun FolderListing(path: String, onEnter: (String) -> Unit, onOpenInFm: (
                             }
                         },
                         onOpenInFm = if (e.isDir) ({ onOpenInFm(e.file.path) }) else null,
+                        onMakeApp = if (!e.isDir && (e.name.endsWith(".html", true) || e.name.endsWith(".htm", true))) ({
+                            scope.launch {
+                                val r = withContext(Dispatchers.IO) { MiniApps.create(ctx, e.file) }
+                                when (r) {
+                                    is MiniResult.Created -> {
+                                        Toast.makeText(ctx, ctx.getString(R.string.mini_created, r.app.name), Toast.LENGTH_SHORT).show()
+                                        MiniApps.launch(ctx, r.app)
+                                    }
+                                    MiniResult.NoAccess -> Toast.makeText(ctx, ctx.getString(R.string.mini_no_access), Toast.LENGTH_LONG).show()
+                                    MiniResult.TooMany -> Toast.makeText(ctx, ctx.getString(R.string.mini_too_many), Toast.LENGTH_LONG).show()
+                                    MiniResult.Failed -> Toast.makeText(ctx, ctx.getString(R.string.mini_fail), Toast.LENGTH_LONG).show()
+                                }
+                            }
+                        }) else null,
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 }
@@ -413,12 +429,13 @@ private fun EntryRow(
     subtitle: String,
     onClick: () -> Unit,
     onOpenInFm: (() -> Unit)?,
+    onMakeApp: (() -> Unit)? = null,
 ) {
     var menu by remember { mutableStateOf(false) }
     Row(
         Modifier
             .fillMaxWidth()
-            .combinedClickable(onClick = onClick, onLongClick = { if (onOpenInFm != null) menu = true })
+            .combinedClickable(onClick = onClick, onLongClick = { if (onOpenInFm != null || onMakeApp != null) menu = true })
             .padding(start = 16.dp, top = 4.dp, bottom = 4.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -433,19 +450,30 @@ private fun EntryRow(
                 maxLines = 1,
             )
         }
-        if (onOpenInFm != null) {
+        if (onOpenInFm != null || onMakeApp != null) {
             Box {
                 IconButton(onClick = { menu = true }) {
                     Image(painterResource(R.drawable.ic_more), contentDescription = null, modifier = Modifier.size(22.dp))
                 }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.nt_open_fm)) },
-                        onClick = {
-                            menu = false
-                            onOpenInFm()
-                        },
-                    )
+                    if (onOpenInFm != null) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.nt_open_fm)) },
+                            onClick = {
+                                menu = false
+                                onOpenInFm()
+                            },
+                        )
+                    }
+                    if (onMakeApp != null) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.mini_make)) },
+                            onClick = {
+                                menu = false
+                                onMakeApp()
+                            },
+                        )
+                    }
                 }
             }
         }

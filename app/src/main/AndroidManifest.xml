@@ -46,6 +46,15 @@
             </intent-filter>
         </activity>
 
+        <!-- Aplikasi mini (HTML): proses terpisah, tugas terpisah, tanpa akses Shizuku -->
+        <activity
+            android:name=".MiniAppActivity"
+            android:exported="false"
+            android:process=":mini"
+            android:documentLaunchMode="intoExisting"
+            android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize|screenLayout"
+            android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar" />
+
         <!-- Penjaga sambungan Shizuku: ringan, hanya menjaga dan memberi tahu, tidak mengubah sistem -->
         <service
             android:name=".KeepAliveService"

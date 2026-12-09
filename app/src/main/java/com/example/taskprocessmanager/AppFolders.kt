@@ -20,6 +20,8 @@ object AppFolders {
     val database: File get() = File(lib, "Database")
     val logs: File get() = File(lib, "logs")
     val tmp: File get() = File(lib, "TMP")
+    val apps: File get() = File(root, "Workspace/Applications")
+    val appsData: File get() = File(apps, "data")
 
     fun hasAccess(): Boolean = Environment.isExternalStorageManager()
 
@@ -271,6 +273,10 @@ object LogRetention {
             if (!AppFolders.hasAccess()) return 0
             val now = System.currentTimeMillis()
             AppFolders.tmp.listFiles()?.forEach { f ->
+                if (f.isDirectory && f.name.startsWith("miniapp-")) {
+                    if (MiniApps.restore(f)) n++
+                    return@forEach
+                }
                 if (!f.isFile) return@forEach
                 val stem = f.name.substringBeforeLast('.')
                 val dest: File
