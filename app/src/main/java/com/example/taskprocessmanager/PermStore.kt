@@ -18,8 +18,8 @@ import org.json.JSONObject
 object PermStore {
     const val INTERNET = "Internet"
     const val STORAGE = "Storage"
-    const val MEDIA = "Media"
-    val TYPES = listOf(INTERNET, STORAGE, MEDIA)
+    const val ALLOWED_FILE = "AllowedFile"
+    val TYPES = listOf(INTERNET, STORAGE, ALLOWED_FILE)
 
     private const val ALIAS = "tpm_piv_key"
     private val MAGIC = byteArrayOf('P'.code.toByte(), 'I'.code.toByte(), 'V'.code.toByte(), '1'.code.toByte())
@@ -110,9 +110,29 @@ object PermStore {
         }
     }
 
+    /** Izin Media lama digabung ke AllowedFile: izin yang sudah diberikan ikut pindah. */
+    private fun migrateMedia(code: String) {
+        try {
+            val name = "Access_Media.$code.html.piv"
+            val f = File(dir, name)
+            if (!f.isFile) return
+            val granted = try {
+                val j = JSONObject(String(open(name, f.readBytes()) ?: ByteArray(0)))
+                j.optString("code") == code && j.optString("value").isNotEmpty()
+            } catch (e: Exception) {
+                false
+            }
+            if (granted && get(code, ALLOWED_FILE) == null) grant(code, ALLOWED_FILE, "1")
+            f.delete()
+        } catch (e: Exception) {
+            // dicoba lagi lain waktu
+        }
+    }
+
     /** Pastikan ketiga berkas ada dan sah. Yang hilang, rusak, atau diubah dibuat ulang sebagai "tanpa izin". */
     fun ensureFiles(code: String) {
         if (!AppFolders.ensure(dir)) return
+        migrateMedia(code)
         for (t in TYPES) if (!valid(code, t)) grant(code, t, "")
     }
 

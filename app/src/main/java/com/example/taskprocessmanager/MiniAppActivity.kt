@@ -58,6 +58,12 @@ class MiniAppActivity : ComponentActivity() {
         deliverMedia(l)
     }
 
+    private var chooser: android.webkit.ValueCallback<Array<Uri>>? = null
+    private val chooserLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        chooser?.onReceiveValue(android.webkit.WebChromeClient.FileChooserParams.parseResult(r.resultCode, r.data))
+        chooser = null
+    }
+
     private fun deliverMedia(uris: List<Uri>) {
         val arr = JSONArray()
         for (u in uris) {
@@ -106,6 +112,31 @@ class MiniAppActivity : ComponentActivity() {
                 setGeolocationEnabled(false)
             }
             wv.addJavascriptInterface(Bridge(), "TPM")
+            wv.webChromeClient = object : android.webkit.WebChromeClient() {
+                override fun onShowFileChooser(
+                    view: WebView,
+                    callback: android.webkit.ValueCallback<Array<Uri>>,
+                    params: FileChooserParams,
+                ): Boolean {
+                    chooser?.onReceiveValue(null)
+                    chooser = null
+                    if (!trusted) { callback.onReceiveValue(null); return true }
+                    if (PermStore.get(code, PermStore.ALLOWED_FILE) == null) {
+                        callback.onReceiveValue(null)
+                        askType(PermStore.ALLOWED_FILE)
+                        return true
+                    }
+                    chooser = callback
+                    return try {
+                        chooserLauncher.launch(params.createIntent())
+                        true
+                    } catch (e: Exception) {
+                        chooser = null
+                        callback.onReceiveValue(null)
+                        true
+                    }
+                }
+            }
             wv.webViewClient = object : WebViewClient() {
                 private fun isLocal(u: Uri) = u.scheme == "data" || u.scheme == "blob" || u.scheme == "about" ||
                     (u.scheme == "https" && u.host == LOCAL)
@@ -220,6 +251,9 @@ class MiniAppActivity : ComponentActivity() {
                 .setMessage(msg)
                 .setPositiveButton(R.string.mini_allow) { _, _ ->
                     if (PermStore.grant(code, type, "1")) {
+                        if (type == PermStore.ALLOWED_FILE) {
+                            android.widget.Toast.makeText(this, R.string.mini_perm_retry, android.widget.Toast.LENGTH_LONG).show()
+                        }
                         web?.evaluateJavascript("window.dispatchEvent(new CustomEvent('tpmperm',{detail:'$type'}))", null)
                     }
                 }
@@ -288,12 +322,18 @@ class MiniAppActivity : ComponentActivity() {
 
         /** Apakah izin ("Storage", "Media", "Internet") sudah diberikan. */
         @JavascriptInterface
-        fun can(type: String): Boolean = trusted && type in PermStore.TYPES && PermStore.get(code, type) != null
+        fun can(type: String): Boolean {
+            val t = alias(type)
+            return trusted && t in PermStore.TYPES && PermStore.get(code, t) != null
+        }
+
+        private fun alias(type: String) = if (type == "Media" || type == "File") PermStore.ALLOWED_FILE else type
 
         /** Minta izin "Storage" atau "Media"; jawaban lewat dialog, lalu event 'tpmperm'. */
         @JavascriptInterface
         fun request(type: String) {
-            if (trusted && (type == PermStore.STORAGE || type == PermStore.MEDIA) && PermStore.get(code, type) == null) askType(type)
+            val t = alias(type)
+            if (trusted && (t == PermStore.STORAGE || t == PermStore.ALLOWED_FILE) && PermStore.get(code, t) == null) askType(t)
         }
 
         private val storageRoot = File("/storage/emulated/0")
@@ -346,7 +386,7 @@ class MiniAppActivity : ComponentActivity() {
         @JavascriptInterface
         fun pickMedia(multiple: Boolean) {
             if (!trusted) return
-            if (PermStore.get(code, PermStore.MEDIA) == null) { askType(PermStore.MEDIA); return }
+            if (PermStore.get(code, PermStore.ALLOWED_FILE) == null) { askType(PermStore.ALLOWED_FILE); return }
             runOnUiThread {
                 val req = PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
                 if (multiple) pickMany.launch(req) else pickOne.launch(req)

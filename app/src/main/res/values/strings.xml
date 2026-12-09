@@ -135,7 +135,8 @@
     <string name="mini_perm_none">No permissions granted.</string>
     <string name="mini_perm_internet">Internet: %1$s</string>
     <string name="mini_perm_storage">Read storage (read-only)</string>
-    <string name="mini_perm_media">Photos &amp; Videos (picker)</string>
+    <string name="mini_perm_media">Chosen files (picker)</string>
+    <string name="mini_perm_retry">Permission granted. Tap the button again.</string>
     <string name="mini_revoke">Revoke</string>
     <string name="mini_allow">Allow</string>
     <string name="mini_deny">Deny</string>
@@ -143,7 +144,7 @@
     <string name="mini_perm_internet_replace">The existing permission for %1$s will be replaced.</string>
     <string name="mini_perm_storage_q">Allow \"%1$s\" to READ all files in internal storage? It cannot change or delete files.</string>
     <string name="mini_perm_storage_net">This app also has internet access, so files it reads could be sent out.</string>
-    <string name="mini_perm_media_q">Allow \"%1$s\" to open the photo and video picker? It only receives what you pick.</string>
+    <string name="mini_perm_media_q">Allow \"%1$s\" to open the file picker? It only receives the files (photos, videos, music, etc.) you pick.</string>
     <string name="set_tmp">Old logs (TMP)</string>
     <string name="set_tmp_note">Logs older than 30 days move to TMP, become .tmp after 7 days and are deleted after 14 days. Until then you can restore them.</string>
     <string name="tmp_count">%1$d file(s) in TMP</string>
