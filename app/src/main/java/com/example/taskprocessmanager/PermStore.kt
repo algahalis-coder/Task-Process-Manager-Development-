@@ -4,7 +4,6 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import java.io.File
 import java.security.KeyStore
-import java.security.SecureRandom
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -47,11 +46,14 @@ object PermStore {
     }
 
     private fun seal(name: String, plain: ByteArray): ByteArray {
-        val iv = ByteArray(12).also { SecureRandom().nextBytes(it) }
+        // Keystore membuat IV sendiri (IV dari luar ditolak pada kunci yang IV-nya acak)
         val c = Cipher.getInstance("AES/GCM/NoPadding")
-        c.init(Cipher.ENCRYPT_MODE, key(), GCMParameterSpec(128, iv))
+        c.init(Cipher.ENCRYPT_MODE, key())
         c.updateAAD(name.toByteArray())
-        return MAGIC + iv + c.doFinal(plain)
+        val ct = c.doFinal(plain)
+        val iv = c.iv
+        if (iv.size != 12) throw IllegalStateException("IV tidak 12 byte")
+        return MAGIC + iv + ct
     }
 
     private fun open(name: String, data: ByteArray): ByteArray? {
