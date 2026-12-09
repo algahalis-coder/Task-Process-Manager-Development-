@@ -398,7 +398,7 @@ private fun FolderListing(path: String, onEnter: (String) -> Unit, onOpenInFm: (
                             }
                         },
                         onOpenInFm = if (e.isDir) ({ onOpenInFm(e.file.path) }) else null,
-                        onMakeApp = if (!e.isDir && (e.name.endsWith(".html", true) || e.name.endsWith(".htm", true))) ({
+                        onMakeApp = if (!e.isDir && (e.name.endsWith(".html", true) || e.name.endsWith(".htm", true) || e.name.endsWith(".packhtml", true))) ({
                             scope.launch {
                                 val r = withContext(Dispatchers.IO) { MiniApps.create(ctx, e.file) }
                                 when (r) {

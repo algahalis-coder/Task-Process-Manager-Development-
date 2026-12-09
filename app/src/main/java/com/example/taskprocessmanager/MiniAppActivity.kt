@@ -1,6 +1,7 @@
 package com.example.taskprocessmanager
 
 import android.app.ActivityManager
+import android.app.AlertDialog
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
@@ -15,17 +16,60 @@ import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import java.io.ByteArrayInputStream
 import java.io.File
 import org.json.JSONArray
+import org.json.JSONObject
 
 /**
- * Jendela aplikasi mini: proses sendiri (:mini), WebView terkurung. Tanpa jaringan, tanpa akses berkas
- * umum, dan tidak ada jembatan ke Shizuku. Satu-satunya jembatan hanya ke folder data miliknya sendiri.
+ * Jendela aplikasi mini: proses sendiri (:mini), WebView terkurung. Jaringan, penyimpanan, dan foto/video
+ * hanya lewat izin per aplikasi (PermStore). Tidak ada jembatan ke Shizuku/ADB.
  */
 class MiniAppActivity : ComponentActivity() {
     private var web: WebView? = null
     private var code: String = ""
+    private var appName: String = ""
+
+    @Volatile private var trusted = true
+    private var dialogShowing = false
+    private val deniedHosts = HashSet<String>()
+    private val deniedTypes = HashSet<String>()
+    private val media = java.util.concurrent.ConcurrentHashMap<Int, Uri>()
+    private var mediaCounter = 0
+
+    @Volatile private var netHost: String? = null
+    @Volatile private var netAt = 0L
+
+    private fun allowedHost(): String? {
+        val now = System.currentTimeMillis()
+        if (now - netAt > 3000) {
+            netHost = PermStore.get(code, PermStore.INTERNET)
+            netAt = now
+        }
+        return netHost
+    }
+
+    private val pickOne = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { u ->
+        deliverMedia(listOfNotNull(u))
+    }
+    private val pickMany = registerForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(20)) { l ->
+        deliverMedia(l)
+    }
+
+    private fun deliverMedia(uris: List<Uri>) {
+        val arr = JSONArray()
+        for (u in uris) {
+            val id = ++mediaCounter
+            media[id] = u
+            arr.put(
+                JSONObject().put("url", "https://$LOCAL/__media/$id")
+                    .put("type", contentResolver.getType(u) ?: "application/octet-stream"),
+            )
+        }
+        web?.evaluateJavascript("window.dispatchEvent(new CustomEvent('tpmmedia',{detail:$arr}))", null)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -36,6 +80,7 @@ class MiniAppActivity : ComponentActivity() {
             showMessage(getString(R.string.mini_load_fail))
             return
         }
+        appName = app.name
         try {
             setTaskDescription(ActivityManager.TaskDescription(app.name, MiniApps.icon(this, code)))
         } catch (e: Throwable) {
@@ -55,21 +100,51 @@ class MiniAppActivity : ComponentActivity() {
                 domStorageEnabled = true
                 allowFileAccess = false
                 allowContentAccess = false
-                blockNetworkLoads = true
                 setSupportMultipleWindows(false)
                 javaScriptCanOpenWindowsAutomatically = false
                 mediaPlaybackRequiresUserGesture = true
+                setGeolocationEnabled(false)
             }
-            wv.addJavascriptInterface(Store(File(AppFolders.appsData, code)), "TPM")
+            wv.addJavascriptInterface(Bridge(), "TPM")
             wv.webViewClient = object : WebViewClient() {
-                private fun allowed(u: Uri) = u.scheme == "data" || u.scheme == "blob" || u.scheme == "about" ||
-                    (u.scheme == "https" && u.host == "miniapp.local")
+                private fun isLocal(u: Uri) = u.scheme == "data" || u.scheme == "blob" || u.scheme == "about" ||
+                    (u.scheme == "https" && u.host == LOCAL)
 
-                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = !allowed(request.url)
+                private fun isAllowedExternal(u: Uri) = u.scheme == "https" && !u.host.isNullOrEmpty() &&
+                    u.host.equals(allowedHost(), ignoreCase = true)
 
-                override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
-                    if (allowed(request.url)) null
-                    else WebResourceResponse("text/plain", "utf-8", 403, "Blocked", emptyMap(), ByteArrayInputStream(ByteArray(0)))
+                override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
+                    trusted = url == null || isLocal(Uri.parse(url))
+                }
+
+                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                    val u = request.url
+                    if (isLocal(u)) return false
+                    if (isAllowedExternal(u)) return false
+                    if (u.scheme == "https" && !u.host.isNullOrEmpty()) askInternet(u.host!!, u.toString(), true)
+                    return true
+                }
+
+                override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+                    val u = request.url
+                    if (u.scheme == "https" && u.host == LOCAL) {
+                        val path = u.path.orEmpty()
+                        if (path.startsWith("/__media/")) {
+                            val uri = path.removePrefix("/__media/").toIntOrNull()?.let { media[it] }
+                            val mime = uri?.let { contentResolver.getType(it) } ?: "application/octet-stream"
+                            val st = try { uri?.let { contentResolver.openInputStream(it) } } catch (e: Exception) { null }
+                            return if (st != null) WebResourceResponse(mime, null, st) else notFound()
+                        }
+                        val e = MiniApps.packEntry(code, path)
+                        return if (e != null) WebResourceResponse(e.second, "utf-8", ByteArrayInputStream(e.first)) else notFound()
+                    }
+                    if (isLocal(u) || isAllowedExternal(u)) return null
+                    if (u.scheme == "https" && !u.host.isNullOrEmpty()) askInternet(u.host!!, null, request.isForMainFrame)
+                    return WebResourceResponse("text/plain", "utf-8", 403, "Blocked", emptyMap(), ByteArrayInputStream(ByteArray(0)))
+                }
+
+                private fun notFound() =
+                    WebResourceResponse("text/plain", "utf-8", 404, "Not Found", emptyMap(), ByteArrayInputStream(ByteArray(0)))
             }
             val root = FrameLayout(this)
             root.setBackgroundColor(Color.WHITE)
@@ -85,11 +160,19 @@ class MiniAppActivity : ComponentActivity() {
                     if (wv.canGoBack()) wv.goBack() else finish()
                 }
             })
-            wv.loadDataWithBaseURL("https://miniapp.local/", html, "text/html", "utf-8", null)
+            wv.loadDataWithBaseURL("https://$LOCAL/", withCsp(html), "text/html", "utf-8", null)
         } catch (e: Throwable) {
             TechLog.write("Aplikasi mini $code gagal dimuat: ${e.message}")
             showMessage(getString(R.string.mini_load_fail))
         }
+    }
+
+    /** Larang iframe dari situs luar di halaman lokal, supaya jembatan izin tidak bisa dipakai pihak ketiga. */
+    private fun withCsp(html: String): String {
+        val meta = "<meta http-equiv=\"Content-Security-Policy\" content=\"frame-src 'self' blob: data:\">"
+        val m = Regex("<head[^>]*>", RegexOption.IGNORE_CASE).find(html)
+            ?: Regex("<html[^>]*>", RegexOption.IGNORE_CASE).find(html)
+        return if (m != null) html.substring(0, m.range.last + 1) + meta + html.substring(m.range.last + 1) else meta + html
     }
 
     private fun showMessage(msg: String) {
@@ -97,6 +180,53 @@ class MiniAppActivity : ComponentActivity() {
         t.text = msg
         t.setPadding(48, 96, 48, 48)
         setContentView(t)
+    }
+
+    // ---- dialog izin (dibuat oleh aplikasi sendiri, tidak bisa dipalsukan oleh HTML) ----
+
+    private fun askInternet(host: String, url: String?, mainFrame: Boolean) {
+        runOnUiThread {
+            if (dialogShowing || isFinishing || host in deniedHosts) return@runOnUiThread
+            dialogShowing = true
+            val old = PermStore.get(code, PermStore.INTERNET)
+            var msg = getString(R.string.mini_perm_internet_q, appName, host)
+            if (old != null) msg += "\n\n" + getString(R.string.mini_perm_internet_replace, old)
+            AlertDialog.Builder(this)
+                .setTitle(R.string.mini_perm_title)
+                .setMessage(msg)
+                .setPositiveButton(R.string.mini_allow) { _, _ ->
+                    if (PermStore.grant(code, PermStore.INTERNET, host.lowercase())) {
+                        netAt = 0
+                        if (mainFrame && url != null) web?.loadUrl(url) else web?.reload()
+                    }
+                }
+                .setNegativeButton(R.string.mini_deny) { _, _ -> deniedHosts.add(host) }
+                .setOnDismissListener { dialogShowing = false }
+                .show()
+        }
+    }
+
+    private fun askType(type: String) {
+        runOnUiThread {
+            if (dialogShowing || isFinishing || type in deniedTypes) return@runOnUiThread
+            dialogShowing = true
+            var msg = if (type == PermStore.STORAGE) getString(R.string.mini_perm_storage_q, appName)
+            else getString(R.string.mini_perm_media_q, appName)
+            if (type == PermStore.STORAGE && PermStore.get(code, PermStore.INTERNET) != null) {
+                msg += "\n\n" + getString(R.string.mini_perm_storage_net)
+            }
+            AlertDialog.Builder(this)
+                .setTitle(R.string.mini_perm_title)
+                .setMessage(msg)
+                .setPositiveButton(R.string.mini_allow) { _, _ ->
+                    if (PermStore.grant(code, type, "1")) {
+                        web?.evaluateJavascript("window.dispatchEvent(new CustomEvent('tpmperm',{detail:'$type'}))", null)
+                    }
+                }
+                .setNegativeButton(R.string.mini_deny) { _, _ -> deniedTypes.add(type) }
+                .setOnDismissListener { dialogShowing = false }
+                .show()
+        }
     }
 
     override fun onPause() {
@@ -116,12 +246,14 @@ class MiniAppActivity : ComponentActivity() {
         super.onDestroy()
     }
 
-    /** Jembatan data: hanya membaca dan menulis di folder data aplikasi mini ini. */
-    private class Store(private val dir: File) {
+    /** Jembatan untuk HTML lokal: data sendiri, baca penyimpanan (izin), pemilih foto (izin). */
+    private inner class Bridge {
         private val nameOk = Regex("[A-Za-z0-9_.-]{1,64}")
+        private val dir: File get() = MiniApps.dataDir(code)
 
         private fun file(name: String): File? =
-            if (nameOk.matches(name) && name != "info.json" && !name.startsWith(".")) File(dir, name) else null
+            if (trusted && nameOk.matches(name) && name != "info.json" && name != "App" && !name.startsWith(".")) File(dir, name)
+            else null
 
         @JavascriptInterface
         fun save(name: String, value: String): Boolean = try {
@@ -141,7 +273,7 @@ class MiniAppActivity : ComponentActivity() {
 
         @JavascriptInterface
         fun remove(name: String): Boolean = try {
-            file(name)?.delete() ?: false
+            file(name)?.takeIf { it.isFile }?.delete() ?: false
         } catch (e: Exception) {
             false
         }
@@ -149,8 +281,80 @@ class MiniAppActivity : ComponentActivity() {
         @JavascriptInterface
         fun list(): String {
             val a = JSONArray()
-            dir.list()?.filter { nameOk.matches(it) && it != "info.json" }?.sorted()?.forEach { a.put(it) }
+            if (trusted) dir.listFiles()?.filter { it.isFile && nameOk.matches(it.name) && it.name != "info.json" }
+                ?.map { it.name }?.sorted()?.forEach { a.put(it) }
             return a.toString()
         }
+
+        /** Apakah izin ("Storage", "Media", "Internet") sudah diberikan. */
+        @JavascriptInterface
+        fun can(type: String): Boolean = trusted && type in PermStore.TYPES && PermStore.get(code, type) != null
+
+        /** Minta izin "Storage" atau "Media"; jawaban lewat dialog, lalu event 'tpmperm'. */
+        @JavascriptInterface
+        fun request(type: String) {
+            if (trusted && (type == PermStore.STORAGE || type == PermStore.MEDIA) && PermStore.get(code, type) == null) askType(type)
+        }
+
+        private val storageRoot = File("/storage/emulated/0")
+
+        private fun resolve(rel: String): File? {
+            if (!trusted || PermStore.get(code, PermStore.STORAGE) == null || !AppFolders.hasAccess()) return null
+            return try {
+                val rootC = storageRoot.canonicalFile
+                val f = File(rootC, rel.trimStart('/')).canonicalFile
+                if (f.path != rootC.path && !f.path.startsWith(rootC.path + "/")) return null
+                val blocked = listOf(
+                    File(AppFolders.root, ".lib32"), File(AppFolders.root, ".kamus"), AppFolders.appsData,
+                ).map { it.canonicalPath }
+                if (blocked.any { f.path == it || f.path.startsWith("$it/") }) null else f
+            } catch (e: Exception) {
+                null
+            }
+        }
+
+        /** Daftar isi folder (hanya baca), JSON: [{name, dir, size}]. Kosong bila tanpa izin. */
+        @JavascriptInterface
+        fun storageList(rel: String): String {
+            val a = JSONArray()
+            try {
+                resolve(rel)?.takeIf { it.isDirectory }?.listFiles()?.sortedBy { it.name }?.take(2000)?.forEach {
+                    a.put(JSONObject().put("name", it.name).put("dir", it.isDirectory).put("size", it.length()))
+                }
+            } catch (e: Exception) {
+                // kosong
+            }
+            return a.toString()
+        }
+
+        @JavascriptInterface
+        fun storageText(rel: String): String? = try {
+            resolve(rel)?.takeIf { it.isFile && it.length() <= 2_000_000 }?.readText()
+        } catch (e: Exception) {
+            null
+        }
+
+        @JavascriptInterface
+        fun storageBase64(rel: String): String? = try {
+            resolve(rel)?.takeIf { it.isFile && it.length() <= 5_000_000 }
+                ?.let { android.util.Base64.encodeToString(it.readBytes(), android.util.Base64.NO_WRAP) }
+        } catch (e: Exception) {
+            null
+        }
+
+        /** Buka pemilih foto/video; hasil lewat event 'tpmmedia' berisi [{url, type}]. */
+        @JavascriptInterface
+        fun pickMedia(multiple: Boolean) {
+            if (!trusted) return
+            if (PermStore.get(code, PermStore.MEDIA) == null) { askType(PermStore.MEDIA); return }
+            runOnUiThread {
+                val req = PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
+                if (multiple) pickMany.launch(req) else pickOne.launch(req)
+            }
+        }
+    }
+
+    companion object {
+        private const val LOCAL = "miniapp.local"
     }
 }

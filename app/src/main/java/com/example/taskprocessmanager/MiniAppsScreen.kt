@@ -35,7 +35,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-private class MiniItem(val app: MiniApp, val icon: android.graphics.Bitmap)
+private class MiniItem(val app: MiniApp, val icon: android.graphics.Bitmap, val perms: Map<String, String>)
 
 /** Daftar Aplikasi Mini: Buka, Ubah nama, Hapus (dipindah ke TMP, bisa dipulihkan). */
 @Composable
@@ -43,10 +43,11 @@ fun MiniAppsScreen() {
     val ctx = LocalContext.current
     var refresh by remember { mutableIntStateOf(0) }
     val items by produceState<List<MiniItem>?>(null, refresh) {
-        value = withContext(Dispatchers.IO) { MiniApps.list().map { MiniItem(it, MiniApps.icon(ctx, it.code)) } }
+        value = withContext(Dispatchers.IO) { MiniApps.list().map { MiniItem(it, MiniApps.icon(ctx, it.code), PermStore.granted(it.code)) } }
     }
     var renaming by remember { mutableStateOf<MiniApp?>(null) }
     var deleting by remember { mutableStateOf<MiniApp?>(null) }
+    var permFor by remember { mutableStateOf<MiniApp?>(null) }
     val list = items
 
     Column(Modifier.fillMaxWidth()) {
@@ -81,6 +82,9 @@ fun MiniAppsScreen() {
                                 }
                             }) { Text(stringResource(R.string.mini_open)) }
                             OutlinedButton(onClick = { renaming = it.app }) { Text(stringResource(R.string.mini_rename)) }
+                            OutlinedButton(onClick = { permFor = it.app }) {
+                                Text(stringResource(R.string.mini_perm_title) + if (it.perms.isNotEmpty()) " (${it.perms.size})" else "")
+                            }
                             OutlinedButton(onClick = { deleting = it.app }) { Text(stringResource(R.string.delete)) }
                         }
                     }
@@ -107,6 +111,10 @@ fun MiniAppsScreen() {
             dismissButton = { TextButton(onClick = { renaming = null }) { Text(stringResource(R.string.close)) } },
         )
     }
+    permFor?.let { app ->
+        val cur = list?.firstOrNull { it.app.code == app.code }?.perms ?: emptyMap()
+        PermDialog(app, cur, onRevoke = { PermStore.revoke(app.code, it); refresh++ }, onClose = { permFor = null })
+    }
     deleting?.let { app ->
         AlertDialog(
             onDismissRequest = { deleting = null },
@@ -122,4 +130,31 @@ fun MiniAppsScreen() {
             dismissButton = { TextButton(onClick = { deleting = null }) { Text(stringResource(R.string.close)) } },
         )
     }
+}
+
+@Composable
+private fun PermDialog(app: MiniApp, perms: Map<String, String>, onRevoke: (String) -> Unit, onClose: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(stringResource(R.string.mini_perm_title) + " – " + app.name) },
+        text = {
+            Column {
+                if (perms.isEmpty()) Text(stringResource(R.string.mini_perm_none))
+                for ((type, value) in perms) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            when (type) {
+                                PermStore.INTERNET -> stringResource(R.string.mini_perm_internet, value)
+                                PermStore.STORAGE -> stringResource(R.string.mini_perm_storage)
+                                else -> stringResource(R.string.mini_perm_media)
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = { onRevoke(type) }) { Text(stringResource(R.string.mini_revoke)) }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onClose) { Text(stringResource(R.string.close)) } },
+    )
 }

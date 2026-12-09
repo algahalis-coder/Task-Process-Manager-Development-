@@ -18,6 +18,8 @@
         tools:ignore="ScopedStorage" />
 
     <!-- Verifikasi dengan kunci layar / sidik jari HP untuk Kunci Aplikasi -->
+    <!-- Hanya dipakai jendela Aplikasi Mini, dan hanya ke satu situs yang kamu izinkan per aplikasi -->
+    <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />

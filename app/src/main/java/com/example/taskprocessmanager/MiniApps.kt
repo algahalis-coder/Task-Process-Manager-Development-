@@ -33,19 +33,38 @@ object MiniApps {
     private const val ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
     const val SCHEME = "tpmmini"
 
-    private fun htmlFile(code: String) = File(AppFolders.apps, "$code.html")
-    private fun dataDir(code: String) = File(AppFolders.appsData, code)
+    private const val MAX_PACK = 20L * 1024 * 1024
+    private const val MAX_PACK_FILES = 300
+    private fun legacyHtml(code: String) = File(AppFolders.apps, "$code.html")
+    fun dataDir(code: String) = File(AppFolders.appsData, code)
+    fun appDir(code: String) = File(dataDir(code), "App")
+    private fun htmlFile(code: String) = File(appDir(code), "app.html")
+    fun packFile(code: String) = File(appDir(code), "app.packhtml")
+
+    /** Aplikasi dari build lama (Applications/<Kode>.html) dipindah ke data/<Kode>/App/. */
+    private fun migrate(code: String) {
+        try {
+            val old = legacyHtml(code)
+            if (old.isFile && !htmlFile(code).exists() && dataDir(code).isDirectory) {
+                appDir(code).mkdirs()
+                old.renameTo(htmlFile(code))
+            }
+        } catch (e: Exception) {
+            // dicoba lagi lain waktu
+        }
+    }
     private fun mirrorDir(code: String) = File(File(AppFolders.database, "miniapps"), code)
 
     private fun newCode(): String {
         val rnd = SecureRandom()
         while (true) {
             val c = (1..6).map { ALPHABET[rnd.nextInt(ALPHABET.length)] }.joinToString("")
-            if (!dataDir(c).exists() && !htmlFile(c).exists() && !File(AppFolders.tmp, "miniapp-$c").exists()) return c
+            if (!dataDir(c).exists() && !legacyHtml(c).exists() && !File(AppFolders.tmp, "miniapp-$c").exists()) return c
         }
     }
 
     fun readHtml(code: String): String? = try {
+        migrate(code)
         val f = htmlFile(code)
         if (f.isFile && f.length() <= MAX_HTML) f.readText(Charsets.UTF_8) else null
     } catch (e: Exception) {
@@ -62,7 +81,7 @@ object MiniApps {
     fun list(): List<MiniApp> = try {
         if (!AppFolders.hasAccess()) emptyList()
         else AppFolders.appsData.listFiles()?.filter { it.isDirectory }
-            ?.mapNotNull { get(it.name) }?.sortedBy { it.created } ?: emptyList()
+            ?.mapNotNull { migrate(it.name); get(it.name) }?.sortedBy { it.created } ?: emptyList()
     } catch (e: Exception) {
         emptyList()
     }
@@ -75,12 +94,14 @@ object MiniApps {
     fun create(ctx: Context, src: File): MiniResult {
         if (!AppFolders.hasAccess()) return MiniResult.NoAccess
         if (runningCount(ctx) >= MAX_RUNNING) return MiniResult.TooMany
+        var code = ""
         return try {
-            if (!src.isFile || src.length() > MAX_HTML) return MiniResult.Failed
+            if (!src.isFile || src.length() > MAX_PACK) return MiniResult.Failed
             if (!AppFolders.ensure(AppFolders.apps) || !AppFolders.ensure(AppFolders.appsData)) return MiniResult.Failed
-            val code = newCode()
-            if (!AppFolders.ensure(dataDir(code))) return MiniResult.Failed
-            src.copyTo(htmlFile(code), overwrite = false)
+            code = newCode()
+            if (!AppFolders.ensure(appDir(code))) return MiniResult.Failed
+            if (src.extension.equals("packhtml", true)) importPack(code, src) else buildPack(code, src)
+            if (!htmlFile(code).isFile) throw IllegalStateException("HTML kosong")
             val name = src.nameWithoutExtension.trim().take(40).ifEmpty { code }
             val app = MiniApp(code, name, System.currentTimeMillis())
             writeInfo(app)
@@ -88,7 +109,93 @@ object MiniApps {
             MiniResult.Created(app)
         } catch (e: Exception) {
             TechLog.write("Gagal membuat aplikasi mini: ${e.message}")
+            if (code.isNotEmpty()) dataDir(code).deleteRecursively()
             MiniResult.Failed
+        }
+    }
+
+    // ---- Paket HTML (.packhtml): zip berisi HTML dan file yang dipanggilnya ----
+
+    private val refAttr = Regex("""\b(?:src|href|poster|data-src)\s*=\s*["']([^"'#?]+)""", RegexOption.IGNORE_CASE)
+    private val cssRef = Regex("""url\(\s*["']?([^"')#?]+)|@import\s+["']([^"'#?]+)""", RegexOption.IGNORE_CASE)
+
+    private fun localRef(base: File, root: File, ref: String): File? {
+        val r = ref.trim()
+        if (r.isEmpty() || r.startsWith("data:") || r.startsWith("blob:") || r.startsWith("javascript:") ||
+            r.startsWith("mailto:") || r.contains("://") || r.startsWith("//")
+        ) return null
+        return try {
+            val f = (if (r.startsWith("/")) File(root, r.trimStart('/')) else File(base, r)).canonicalFile
+            val rc = root.canonicalPath
+            if (f.isFile && (f.path == rc || f.path.startsWith(rc + File.separator))) f else null
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    private fun buildPack(code: String, src: File) {
+        val root = src.canonicalFile.parentFile ?: throw IllegalStateException("tanpa folder")
+        val main = src.canonicalFile
+        val found = LinkedHashSet<File>()
+        val queue = ArrayDeque<File>()
+        queue.add(main)
+        var total = 0L
+        while (queue.isNotEmpty() && found.size < MAX_PACK_FILES) {
+            val f = queue.removeFirst()
+            if (!found.add(f)) continue
+            total += f.length()
+            if (total > MAX_PACK) throw IllegalStateException("paket terlalu besar")
+            val ext = f.extension.lowercase()
+            if (ext == "html" || ext == "htm" || ext == "css") {
+                val text = f.readText(Charsets.UTF_8)
+                val refs = if (ext == "css") cssRef.findAll(text).map { it.groupValues[1].ifEmpty { it.groupValues[2] } }
+                else refAttr.findAll(text).map { it.groupValues[1] }
+                for (r in refs) localRef(f.parentFile ?: root, root, r)?.let { if (it !in found) queue.add(it) }
+            }
+        }
+        val rootPath = root.canonicalPath
+        fun rel(f: File) = f.path.removePrefix(rootPath).trimStart(File.separatorChar).replace(File.separatorChar, '/')
+        java.util.zip.ZipOutputStream(packFile(code).outputStream().buffered()).use { z ->
+            z.setComment(rel(main))
+            for (f in found) {
+                z.putNextEntry(java.util.zip.ZipEntry(rel(f)))
+                f.inputStream().use { it.copyTo(z) }
+                z.closeEntry()
+            }
+        }
+        main.copyTo(htmlFile(code), overwrite = true)
+    }
+
+    private fun importPack(code: String, src: File) {
+        src.copyTo(packFile(code), overwrite = true)
+        java.util.zip.ZipFile(packFile(code)).use { z ->
+            val names = z.entries().asSequence().map { it.name }.toList()
+            if (names.any { it.contains("..") || it.startsWith("/") }) throw IllegalStateException("paket tidak sah")
+            val entry = z.comment?.takeIf { z.getEntry(it) != null }
+                ?: names.firstOrNull { it.endsWith(".html", true) || it.endsWith(".htm", true) }
+                ?: throw IllegalStateException("tanpa HTML")
+            val e = z.getEntry(entry)
+            if (e.size > MAX_PACK) throw IllegalStateException("HTML terlalu besar")
+            z.getInputStream(e).use { i -> htmlFile(code).outputStream().use { o -> i.copyTo(o) } }
+        }
+    }
+
+    /** Baca satu file dari paket (untuk disajikan ke WebView). Path tidak sah ditolak. */
+    fun packEntry(code: String, path: String): Pair<ByteArray, String>? {
+        return try {
+            val p = path.trimStart('/')
+            if (p.isEmpty() || p.contains("..") || !packFile(code).isFile) return null
+            java.util.zip.ZipFile(packFile(code)).use { z ->
+                val e = z.getEntry(p) ?: return null
+                if (e.isDirectory || e.size > MAX_PACK) return null
+                val bytes = z.getInputStream(e).use { it.readBytes() }
+                val ext = p.substringAfterLast('.', "").lowercase()
+                val mime = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
+                    ?: if (ext == "js" || ext == "mjs") "text/javascript" else "application/octet-stream"
+                bytes to mime
+            }
+        } catch (e: Exception) {
+            null
         }
     }
 
@@ -107,7 +214,7 @@ object MiniApps {
         }
     }
 
-    /** Hapus = pindahkan html dan datanya ke .lib32/TMP/miniapp-<Kode>/ supaya bisa dipulihkan. */
+    /** Hapus = pindahkan data (termasuk App/) dan berkas izinnya ke .lib32/TMP/miniapp-<Kode>/ supaya bisa dipulihkan. */
     fun delete(code: String): Boolean {
         return try {
             val dest = File(AppFolders.tmp, "miniapp-$code")
@@ -115,9 +222,13 @@ object MiniApps {
                 false
             } else {
                 dest.mkdirs()
-                val h = htmlFile(code)
-                if (h.exists()) h.renameTo(File(dest, "app.html"))
+                legacyHtml(code).takeIf { it.exists() }?.renameTo(File(dest, "app.html"))
                 dataDir(code).renameTo(File(dest, "data"))
+                val perms = PermStore.files(code)
+                if (perms.isNotEmpty()) {
+                    File(dest, "permission").mkdirs()
+                    perms.forEach { it.renameTo(File(dest, "permission/${it.name}")) }
+                }
                 mirrorDir(code).deleteRecursively()
                 true
             }
@@ -127,18 +238,26 @@ object MiniApps {
         }
     }
 
-    fun restore(dir: File): Boolean = try {
-        val code = dir.name.removePrefix("miniapp-")
-        if (!AppFolders.ensure(AppFolders.apps) || !AppFolders.ensure(AppFolders.appsData)) false
-        else if (dataDir(code).exists() || htmlFile(code).exists()) false
-        else {
-            File(dir, "app.html").takeIf { it.exists() }?.renameTo(htmlFile(code))
-            File(dir, "data").takeIf { it.exists() }?.renameTo(dataDir(code))
-            dir.deleteRecursively()
-            true
+    fun restore(dir: File): Boolean {
+        return try {
+            val code = dir.name.removePrefix("miniapp-")
+            if (!AppFolders.ensure(AppFolders.apps) || !AppFolders.ensure(AppFolders.appsData)) {
+                false
+            } else if (dataDir(code).exists() || legacyHtml(code).exists()) {
+                false
+            } else {
+                File(dir, "app.html").takeIf { it.exists() }?.renameTo(legacyHtml(code))
+                File(dir, "data").takeIf { it.exists() }?.renameTo(dataDir(code))
+                File(dir, "permission").listFiles()?.forEach {
+                    if (AppFolders.ensure(PermStore.dir)) it.renameTo(File(PermStore.dir, it.name))
+                }
+                dir.deleteRecursively()
+                migrate(code)
+                true
+            }
+        } catch (e: Exception) {
+            false
         }
-    } catch (e: Exception) {
-        false
     }
 
     /** Salin data penting ke .lib32/Database/miniapps bila ukurannya wajar (maks 5 MB). */
@@ -146,12 +265,17 @@ object MiniApps {
         try {
             val src = dataDir(code)
             if (!src.isDirectory) return
-            val files = src.walkTopDown().filter { it.isFile }.toList()
+            val appPath = appDir(code).path
+            val files = src.walkTopDown().filter { it.isFile && !it.path.startsWith(appPath) }.toList()
             if (files.sumOf { it.length() } > MIRROR_CAP) return
             val dst = mirrorDir(code)
             if (!AppFolders.ensure(dst)) return
             dst.deleteRecursively()
-            src.copyRecursively(dst, overwrite = true)
+            for (f in files) {
+                val t = File(dst, f.relativeTo(src).path)
+                t.parentFile?.mkdirs()
+                f.copyTo(t, overwrite = true)
+            }
         } catch (e: Exception) {
             TechLog.write("Gagal menyalin data aplikasi mini: ${e.message}")
         }

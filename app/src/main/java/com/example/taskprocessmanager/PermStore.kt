@@ -1,0 +1,107 @@
+package com.example.taskprocessmanager
+
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import java.io.File
+import java.security.KeyStore
+import java.security.SecureRandom
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+import org.json.JSONObject
+
+/**
+ * Izin Aplikasi Mini, disimpan terenkripsi (AES-256-GCM, kunci di Android Keystore) sebagai berkas .piv
+ * di .lib32/.permission/. Berkas rusak, diubah, atau disalin ke aplikasi lain dianggap TIDAK ADA izin.
+ * Tidak ada jenis izin Shizuku/ADB.
+ */
+object PermStore {
+    const val INTERNET = "Internet"
+    const val STORAGE = "Storage"
+    const val MEDIA = "Media"
+    val TYPES = listOf(INTERNET, STORAGE, MEDIA)
+
+    private const val ALIAS = "tpm_piv_key"
+    private val MAGIC = byteArrayOf('P'.code.toByte(), 'I'.code.toByte(), 'V'.code.toByte(), '1'.code.toByte())
+
+    val dir: File get() = File(AppFolders.lib, ".permission")
+
+    fun fileName(code: String, type: String) = "Access_$type.$code.html.piv"
+
+    private fun key(): SecretKey {
+        val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (ks.getKey(ALIAS, null) as? SecretKey)?.let { return it }
+        synchronized(this) {
+            (ks.getKey(ALIAS, null) as? SecretKey)?.let { return it }
+            val g = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+            g.init(
+                KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                    .setKeySize(256)
+                    .build(),
+            )
+            return g.generateKey()
+        }
+    }
+
+    private fun seal(name: String, plain: ByteArray): ByteArray {
+        val iv = ByteArray(12).also { SecureRandom().nextBytes(it) }
+        val c = Cipher.getInstance("AES/GCM/NoPadding")
+        c.init(Cipher.ENCRYPT_MODE, key(), GCMParameterSpec(128, iv))
+        c.updateAAD(name.toByteArray())
+        return MAGIC + iv + c.doFinal(plain)
+    }
+
+    private fun open(name: String, data: ByteArray): ByteArray? {
+        if (data.size < 4 + 12 + 16 || !data.copyOfRange(0, 4).contentEquals(MAGIC)) return null
+        val c = Cipher.getInstance("AES/GCM/NoPadding")
+        c.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, data.copyOfRange(4, 16)))
+        c.updateAAD(name.toByteArray())
+        return c.doFinal(data, 16, data.size - 16)
+    }
+
+    /** Nilai izin (untuk Internet: nama situs), atau null bila tidak ada / tidak sah. */
+    fun get(code: String, type: String): String? {
+        return try {
+            if (!AppFolders.hasAccess()) return null
+            val name = fileName(code, type)
+            val f = File(dir, name)
+            if (!f.isFile || f.length() > 4096) return null
+            val j = JSONObject(String(open(name, f.readBytes()) ?: return null))
+            if (j.optString("code") != code || j.optString("type") != type) null else j.optString("value").ifEmpty { null }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    fun grant(code: String, type: String, value: String): Boolean {
+        return try {
+            if (!AppFolders.ensure(dir)) return false
+            val name = fileName(code, type)
+            val j = JSONObject().put("code", code).put("type", type).put("value", value)
+            File(dir, name).writeBytes(seal(name, j.toString().toByteArray()))
+            TechLog.write("Izin $type diberikan ke aplikasi mini $code")
+            true
+        } catch (e: Exception) {
+            TechLog.write("Gagal menyimpan izin: ${e.message}")
+            false
+        }
+    }
+
+    fun revoke(code: String, type: String) {
+        try {
+            File(dir, fileName(code, type)).delete()
+            TechLog.write("Izin $type dicabut dari aplikasi mini $code")
+        } catch (e: Exception) {
+            // abaikan
+        }
+    }
+
+    fun granted(code: String): Map<String, String> =
+        TYPES.mapNotNull { t -> get(code, t)?.let { t to it } }.toMap()
+
+    fun files(code: String): List<File> =
+        TYPES.map { File(dir, fileName(code, it)) }.filter { it.isFile }
+}
