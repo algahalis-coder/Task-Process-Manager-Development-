@@ -92,29 +92,39 @@ object MiniApps {
         }
     }
 
-    fun rename(code: String, name: String): Boolean = try {
-        val app = get(code) ?: return false
-        val n = name.trim().take(40)
-        if (n.isEmpty()) return false
-        writeInfo(app.copy(name = n))
-        true
-    } catch (e: Exception) {
-        false
+    fun rename(code: String, name: String): Boolean {
+        return try {
+            val app = get(code)
+            val n = name.trim().take(40)
+            if (app == null || n.isEmpty()) {
+                false
+            } else {
+                writeInfo(app.copy(name = n))
+                true
+            }
+        } catch (e: Exception) {
+            false
+        }
     }
 
     /** Hapus = pindahkan html dan datanya ke .lib32/TMP/miniapp-<Kode>/ supaya bisa dipulihkan. */
-    fun delete(code: String): Boolean = try {
-        val dest = File(AppFolders.tmp, "miniapp-$code")
-        if (!AppFolders.ensure(AppFolders.tmp) || dest.exists()) return false
-        dest.mkdirs()
-        val h = htmlFile(code)
-        if (h.exists()) h.renameTo(File(dest, "app.html"))
-        dataDir(code).renameTo(File(dest, "data"))
-        mirrorDir(code).deleteRecursively()
-        true
-    } catch (e: Exception) {
-        TechLog.write("Gagal menghapus aplikasi mini: ${e.message}")
-        false
+    fun delete(code: String): Boolean {
+        return try {
+            val dest = File(AppFolders.tmp, "miniapp-$code")
+            if (!AppFolders.ensure(AppFolders.tmp) || dest.exists()) {
+                false
+            } else {
+                dest.mkdirs()
+                val h = htmlFile(code)
+                if (h.exists()) h.renameTo(File(dest, "app.html"))
+                dataDir(code).renameTo(File(dest, "data"))
+                mirrorDir(code).deleteRecursively()
+                true
+            }
+        } catch (e: Exception) {
+            TechLog.write("Gagal menghapus aplikasi mini: ${e.message}")
+            false
+        }
     }
 
     fun restore(dir: File): Boolean = try {
