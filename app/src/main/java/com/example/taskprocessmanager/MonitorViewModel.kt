@@ -811,7 +811,7 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
             if (p.isGroup) return@map p
             val key = p.labelKey
             val custom = if (orig) null else st.customLabels[key]
-            val builtin = if (p.label == null) BuiltinDict.lookup(p.name) else null
+            val builtin = if (p.isMiniProcess) BuiltinDict.mini else if (p.label == null) BuiltinDict.lookup(p.name) else null
             val builtinLabel = if (orig || custom != null || builtin == null) null else if (id) builtin.idLabel else builtin.enLabel
             val info = st.customInfo[key] ?: builtin?.let { if (id) it.idInfo else it.enInfo }
             if (custom == p.customLabel && builtinLabel == p.builtinLabel && info == p.info) {

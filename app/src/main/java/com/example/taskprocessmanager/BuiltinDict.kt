@@ -83,6 +83,13 @@ object BuiltinDict {
         ),
     )
 
+    /** Proses jendela Mini Aplikasi (<paket>:mini). */
+    val mini = Entry(
+        "Task HTML Applications", "Task HTML Applications",
+        "Menjalankan Mini Aplikasi (HTML) di jendela terpisah. Semua Mini Aplikasi berbagi proses ini.",
+        "Runs Mini Apps (HTML) in separate windows. All Mini Apps share this process.",
+    )
+
     private fun base(name: String): String {
         val n = name.trim()
         if (n.startsWith("[") && n.endsWith("]")) {

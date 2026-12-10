@@ -80,7 +80,9 @@ data class ProcessInfo(
     val killable: Boolean get() = isApp && !isSelf
 
     /** Kunci penyimpanan nama label buatan: paket untuk aplikasi, nama proses untuk lainnya. */
-    val labelKey: String get() = pkg ?: name
+    val isMiniProcess: Boolean get() = isSelf && name.endsWith(":mini")
+
+    val labelKey: String get() = if (isMiniProcess) name else (pkg ?: name)
 
     val displayName: String get() = customLabel ?: builtinLabel ?: label ?: name
 
