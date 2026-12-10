@@ -2,6 +2,18 @@ package com.example.taskprocessmanager
 
 import android.app.ActivityManager
 import android.app.AlertDialog
+import android.app.PendingIntent
+import android.app.PictureInPictureParams
+import android.app.RemoteAction
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.res.Configuration
+import android.graphics.drawable.Icon
+import android.util.Rational
+import android.view.WindowManager
+import androidx.core.content.ContextCompat
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
@@ -34,6 +46,11 @@ class MiniAppActivity : ComponentActivity() {
     private var code: String = ""
     private var appName: String = ""
     private var bg = false
+    private var pipAuto = true
+    private var hasMedia = false
+    private var gear: GearButton? = null
+    private var options: MiniOptions? = null
+    private var pipReceiver: BroadcastReceiver? = null
 
     @Volatile private var trusted = true
     private var dialogShowing = false
@@ -75,8 +92,89 @@ class MiniAppActivity : ComponentActivity() {
                 it.show(WindowInsets.Type.systemBars())
             }
         }
-        requestedOrientation = if (on) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
-        else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        if (on) requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR else applyOrientation()
+        gear?.visibility = if (on || isInPictureInPictureMode) View.GONE else View.VISIBLE
+    }
+
+    private fun applyOrientation() {
+        requestedOrientation = when (MiniApps.prefStr(code, "orient", "auto")) {
+            "portrait" -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            "landscape" -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+            else -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+    }
+
+    private fun applyKeepOn() {
+        if (MiniApps.prefBool(code, "keepOn", false)) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+
+    // ---- Gambar Dalam Gambar (PiP) ----
+
+    private val pipAction get() = "com.example.taskprocessmanager.MINI_PIP_TOGGLE.$code"
+
+    private fun playPauseAction(): RemoteAction {
+        val pi = PendingIntent.getBroadcast(
+            this, 0, Intent(pipAction).setPackage(packageName),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val t = getString(R.string.opt_play_pause)
+        return RemoteAction(Icon.createWithResource(this, R.drawable.ic_pip_playpause), t, t, pi)
+    }
+
+    private fun pipParams(): PictureInPictureParams {
+        val b = PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9))
+        if (android.os.Build.VERSION.SDK_INT >= 31) b.setAutoEnterEnabled(pipAuto)
+        if (hasMedia) b.setActions(listOf(playPauseAction()))
+        return b.build()
+    }
+
+    private fun updatePip() {
+        try {
+            setPictureInPictureParams(pipParams())
+        } catch (e: Exception) {
+            // PiP tidak tersedia
+        }
+    }
+
+    private fun enterPip(showError: Boolean) {
+        val ok = try {
+            enterPictureInPictureMode(pipParams())
+        } catch (e: Exception) {
+            false
+        }
+        if (!ok && showError) android.widget.Toast.makeText(this, R.string.opt_pip_unsupported, android.widget.Toast.LENGTH_LONG).show()
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (pipAuto && android.os.Build.VERSION.SDK_INT < 31 && !isInPictureInPictureMode) enterPip(false)
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        gear?.visibility = if (isInPictureInPictureMode || customView != null) View.GONE else View.VISIBLE
+        if (isInPictureInPictureMode) options?.dismiss()
+    }
+
+    private val mediaPoll = object : Runnable {
+        override fun run() {
+            web?.evaluateJavascript("!!document.querySelector('video,audio')") { r ->
+                val m = r == "true"
+                if (m != hasMedia) {
+                    hasMedia = m
+                    updatePip()
+                }
+            }
+            if (!isDestroyed) watchHandler.postDelayed(this, 3000)
+        }
+    }
+
+    private fun togglePlayback() {
+        val w = web ?: return
+        w.settings.mediaPlaybackRequiresUserGesture = false
+        w.evaluateJavascript("(function(){var m=document.querySelector('video,audio');if(m){if(m.paused)m.play();else m.pause()}})()", null)
+        watchHandler.postDelayed({ web?.settings?.mediaPlaybackRequiresUserGesture = true }, 1500)
     }
 
     private fun exitFullscreen() {
@@ -147,6 +245,7 @@ class MiniAppActivity : ComponentActivity() {
                 mediaPlaybackRequiresUserGesture = true
                 setGeolocationEnabled(false)
             }
+            if (bg) wv.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
             wv.addJavascriptInterface(Bridge(), "TPM")
             wv.webChromeClient = object : android.webkit.WebChromeClient() {
                 override fun onShowCustomView(view: View, callback: CustomViewCallback) {
@@ -252,6 +351,52 @@ class MiniAppActivity : ComponentActivity() {
                 ins
             }
             setContentView(root)
+            pipAuto = MiniApps.prefBool(code, "pip", true)
+            applyKeepOn()
+            applyOrientation()
+            options = MiniOptions(this, code, object : MiniOptions.Actions {
+                override fun pip() = enterPip(true)
+                override fun reload() { web?.reload() }
+                override fun openTpm() {
+                    if (pipAuto) enterPip(false)
+                    startActivity(Intent(this@MiniAppActivity, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+                }
+                override fun bgChanged(on: Boolean) {
+                    bg = on
+                    if (on) {
+                        web?.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
+                        MiniBg.start(this@MiniAppActivity, code)
+                    } else {
+                        MiniBg.stop(this@MiniAppActivity, code)
+                    }
+                }
+                override fun keepOnChanged() = applyKeepOn()
+                override fun orientChanged() = applyOrientation()
+                override fun pipPrefChanged() {
+                    pipAuto = MiniApps.prefBool(code, "pip", true)
+                    updatePip()
+                }
+                override fun renamed() {
+                    MiniApps.get(code)?.let {
+                        appName = it.name
+                        title = it.name
+                        try {
+                            setTaskDescription(ActivityManager.TaskDescription(it.name, MiniApps.icon(this@MiniAppActivity, code)))
+                        } catch (e: Throwable) {
+                            // abaikan
+                        }
+                    }
+                }
+            })
+            val g = GearButton(this) { options?.showMenu() }
+            gear = g
+            root.addView(g, g.layoutParamsForRoot())
+            val r = object : BroadcastReceiver() {
+                override fun onReceive(c: Context?, i: Intent?) = togglePlayback()
+            }
+            pipReceiver = r
+            ContextCompat.registerReceiver(this, r, IntentFilter(pipAction), ContextCompat.RECEIVER_NOT_EXPORTED)
+            updatePip()
             onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
                 override fun handleOnBackPressed() {
                     if (customView != null) exitFullscreen() else if (wv.canGoBack()) wv.goBack() else finish()
@@ -331,7 +476,7 @@ class MiniAppActivity : ComponentActivity() {
 
     override fun onPause() {
         super.onPause()
-        if (!bg) {
+        if (!(bg || pipAuto || isInPictureInPictureMode)) {
             web?.onPause()
         } else {
             // tetap hidup di latar belakang: jangan biarkan WebView dan timer-nya tertidur
@@ -362,6 +507,8 @@ class MiniAppActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
+        watchHandler.removeCallbacks(mediaPoll)
+        if (!bg && !isInPictureInPictureMode) web?.onPause()
         if (bg && code.isNotEmpty()) {
             TechLog.write("Aplikasi mini $code ditinggalkan (latar belakang aktif)")
             watchTicks = 0
@@ -373,6 +520,8 @@ class MiniAppActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         watchHandler.removeCallbacks(watch)
+        watchHandler.removeCallbacks(mediaPoll)
+        watchHandler.post(mediaPoll)
     }
 
     override fun onTrimMemory(level: Int) {
@@ -387,6 +536,9 @@ class MiniAppActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        watchHandler.removeCallbacks(mediaPoll)
+        options?.dismiss()
+        try { pipReceiver?.let { unregisterReceiver(it) } } catch (e: Exception) { }
         if (bg && code.isNotEmpty()) TechLog.write("Aplikasi mini $code ditutup (isFinishing=$isFinishing)")
         if (bg && isFinishing && code.isNotEmpty()) MiniBg.stop(this, code)
         web?.destroy()

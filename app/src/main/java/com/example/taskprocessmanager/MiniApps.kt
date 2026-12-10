@@ -126,6 +126,28 @@ object MiniApps {
         false
     }
 
+    private fun infoJson(code: String): JSONObject =
+        try { JSONObject(File(dataDir(code), "info.json").readText()) } catch (e: Exception) { JSONObject() }
+
+    fun prefBool(code: String, key: String, def: Boolean): Boolean = infoJson(code).optBoolean(key, def)
+    fun prefStr(code: String, key: String, def: String): String = infoJson(code).optString(key, def)
+
+    fun setPrefBool(code: String, key: String, v: Boolean) {
+        try {
+            File(dataDir(code), "info.json").writeText(infoJson(code).put(key, v).toString())
+        } catch (e: Exception) {
+            // abaikan
+        }
+    }
+
+    fun setPrefStr(code: String, key: String, v: String) {
+        try {
+            File(dataDir(code), "info.json").writeText(infoJson(code).put(key, v).toString())
+        } catch (e: Exception) {
+            // abaikan
+        }
+    }
+
     fun setBackground(code: String, on: Boolean) {
         try {
             val f = File(dataDir(code), "info.json")
