@@ -441,6 +441,32 @@ object MiniApps {
         Bitmap.createScaledBitmap(b, (b.width * f).toInt().coerceAtLeast(1), (b.height * f).toInt().coerceAtLeast(1), true)
     } else b
 
+    /** File ikon di dalam paket: <link rel="icon" href="icon.png">, apple-touch-icon, atau favicon.ico/png. */
+    private fun iconFromPack(code: String): Bitmap? {
+        return try {
+            val html = readHtml(code) ?: return null
+            val paths = ArrayList<String>()
+            val tag = Regex("<link\\b[^>]*>", RegexOption.IGNORE_CASE)
+            val rel = Regex("rel\\s*=\\s*[\"']([^\"']*)[\"']", RegexOption.IGNORE_CASE)
+            val href = Regex("href\\s*=\\s*[\"']([^\"'#?]+)", RegexOption.IGNORE_CASE)
+            for (m in tag.findAll(html)) {
+                if (rel.find(m.value)?.groupValues?.get(1)?.contains("icon", true) != true) continue
+                val h = href.find(m.value)?.groupValues?.get(1)?.trim() ?: continue
+                if (h.startsWith("data:") || h.contains("://") || h.startsWith("//")) continue
+                paths.add(h.removePrefix("./").trimStart('/'))
+            }
+            paths.add("favicon.ico")
+            paths.add("favicon.png")
+            for (p in paths) {
+                val e = packEntry(code, p) ?: continue
+                BitmapFactory.decodeByteArray(e.first, 0, e.first.size)?.let { return scaled(it) }
+            }
+            null
+        } catch (e: Throwable) {
+            null
+        }
+    }
+
     /** Ikon dari HTML (link rel=icon berisi data:image base64); bila tidak ada, ikon aplikasi ini. */
     fun icon(ctx: Context, code: String): Bitmap {
         try {
@@ -460,11 +486,10 @@ object MiniApps {
         } catch (e: Throwable) {
             // pakai ikon aplikasi
         }
-        val d = ctx.packageManager.getApplicationIcon(ctx.packageName)
-        val w = d.intrinsicWidth.coerceIn(1, 192)
-        val h = d.intrinsicHeight.coerceIn(1, 192)
-        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        d.setBounds(0, 0, w, h)
+        iconFromPack(code)?.let { return it }
+        val d = ctx.getDrawable(R.drawable.ic_mini_default) ?: ctx.packageManager.getApplicationIcon(ctx.packageName)
+        val bmp = Bitmap.createBitmap(192, 192, Bitmap.Config.ARGB_8888)
+        d.setBounds(0, 0, 192, 192)
         d.draw(Canvas(bmp))
         return bmp
     }
