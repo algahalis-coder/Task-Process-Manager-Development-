@@ -341,16 +341,38 @@ class MiniAppActivity : ComponentActivity() {
         if (code.isNotEmpty()) Thread { MiniApps.mirror(code) }.start()
     }
 
+    private val watchHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var watchTicks = 0
+    private val watch = object : Runnable {
+        override fun run() {
+            val am = getSystemService(android.media.AudioManager::class.java)
+            val pm = getSystemService(android.os.PowerManager::class.java)
+            TechLog.write(
+                "Aplikasi mini $code: +${watchTicks * 10}s musik=${am.isMusicActive} layar=${pm.isInteractive} service=${MiniBg.slotOf(code) >= 0}",
+            )
+            watchTicks++
+            if (watchTicks <= 36) watchHandler.postDelayed(this, 10_000)
+        }
+    }
+
     override fun onStop() {
         super.onStop()
         if (bg && code.isNotEmpty()) {
             TechLog.write("Aplikasi mini $code ditinggalkan (latar belakang aktif)")
-            val am = getSystemService(android.media.AudioManager::class.java)
-            val h = android.os.Handler(android.os.Looper.getMainLooper())
-            for (sec in listOf(3L, 15L)) {
-                h.postDelayed({ TechLog.write("Aplikasi mini $code: ${sec}s kemudian, musik aktif = ${am.isMusicActive}") }, sec * 1000)
-            }
+            watchTicks = 0
+            watchHandler.removeCallbacks(watch)
+            watchHandler.postDelayed(watch, 3000)
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        watchHandler.removeCallbacks(watch)
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (bg && code.isNotEmpty()) TechLog.write("Aplikasi mini $code: onTrimMemory level $level")
     }
 
     override fun onResume() {
