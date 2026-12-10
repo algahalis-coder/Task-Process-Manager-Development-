@@ -350,6 +350,11 @@ class MiniAppActivity : ComponentActivity() {
             TechLog.write(
                 "Aplikasi mini $code: +${watchTicks * 10}s musik=${am.isMusicActive} layar=${pm.isInteractive} service=${MiniBg.slotOf(code) >= 0}",
             )
+            // keadaan halaman (hanya dibaca): terlihat/tersembunyi dan apakah media-nya dijeda
+            web?.evaluateJavascript(
+                "(function(){var m=document.querySelector('video,audio');" +
+                    "return document.visibilityState+'|'+(m?('paused='+m.paused+',t='+Math.floor(m.currentTime)+',ended='+m.ended):'tanpa-media')})()",
+            ) { r -> TechLog.write("Aplikasi mini $code: halaman=$r") }
             watchTicks++
             if (watchTicks <= 36) watchHandler.postDelayed(this, 10_000)
         }
