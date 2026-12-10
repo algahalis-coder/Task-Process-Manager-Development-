@@ -145,6 +145,11 @@
     <string name="mini_pin_add">Add</string>
     <string name="mini_pin_unsupported">Your launcher does not support shortcuts.</string>
     <string name="mini_gone">This app has been deleted.</string>
+    <string name="mini_bg">Run in background</string>
+    <string name="mini_bg_note">Keeps playing (e.g. music) when you leave the window. Takes effect next time you open the app.</string>
+    <string name="mini_bg_channel">Mini apps in background</string>
+    <string name="mini_bg_running">Running in the background</string>
+    <string name="mini_bg_stop">Stop</string>
     <string name="mini_allow">Allow</string>
     <string name="mini_deny">Deny</string>
     <string name="mini_perm_internet_q">Allow \"%1$s\" to access the site %2$s? Only this site, over HTTPS.</string>

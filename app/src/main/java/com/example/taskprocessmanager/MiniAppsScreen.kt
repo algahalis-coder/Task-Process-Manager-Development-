@@ -35,7 +35,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-private class MiniItem(val app: MiniApp, val icon: android.graphics.Bitmap, val perms: Map<String, String>, val cache: Long)
+private class MiniItem(val app: MiniApp, val icon: android.graphics.Bitmap, val perms: Map<String, String>, val cache: Long, val bg: Boolean)
 
 /** Daftar Aplikasi Mini: Buka, Ubah nama, Hapus (dipindah ke TMP, bisa dipulihkan). */
 @Composable
@@ -45,7 +45,7 @@ fun MiniAppsScreen() {
     val items by produceState<List<MiniItem>?>(null, refresh) {
         value = withContext(Dispatchers.IO) {
             MiniApps.syncShortcuts(ctx)
-            MiniApps.list().map { MiniItem(it, MiniApps.icon(ctx, it.code), PermStore.granted(it.code), MiniApps.cacheSize(it.code)) }
+            MiniApps.list().map { MiniItem(it, MiniApps.icon(ctx, it.code), PermStore.granted(it.code), MiniApps.cacheSize(it.code), MiniApps.isBackground(it.code)) }
         }
     }
     var renaming by remember { mutableStateOf<MiniApp?>(null) }
@@ -120,6 +120,8 @@ fun MiniAppsScreen() {
         PermDialog(
             app, cur, cacheBytes,
             onRevoke = { PermStore.revoke(app.code, it); refresh++ },
+            bg = list?.firstOrNull { it.app.code == app.code }?.bg ?: false,
+            onBg = { MiniApps.setBackground(app.code, it); refresh++ },
             onClearCache = { MiniApps.clearCache(app.code); refresh++ },
             onPin = {
                 if (!MiniApps.pinShortcut(ctx, app)) {
@@ -151,6 +153,8 @@ private fun PermDialog(
     app: MiniApp,
     perms: Map<String, String>,
     cacheBytes: Long,
+    bg: Boolean,
+    onBg: (Boolean) -> Unit,
     onRevoke: (String) -> Unit,
     onClearCache: () -> Unit,
     onPin: () -> Unit,
@@ -175,6 +179,17 @@ private fun PermDialog(
                         )
                         TextButton(onClick = { onRevoke(type) }) { Text(stringResource(R.string.mini_revoke)) }
                     }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(R.string.mini_bg))
+                        Text(
+                            stringResource(R.string.mini_bg_note),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    androidx.compose.material3.Switch(checked = bg, onCheckedChange = onBg)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
                     Text(stringResource(R.string.mini_pin), modifier = Modifier.weight(1f))

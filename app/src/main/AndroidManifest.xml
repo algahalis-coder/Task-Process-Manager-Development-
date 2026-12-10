@@ -24,6 +24,7 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
 
@@ -56,6 +57,23 @@
             android:documentLaunchMode="intoExisting"
             android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize|screenLayout"
             android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar" />
+
+        <!-- Penjaga Mini Aplikasi yang jalan di latar belakang (satu per aplikasi, maks 3) -->
+        <service
+            android:name=".MiniKeepService1"
+            android:exported="false"
+            android:process=":mini"
+            android:foregroundServiceType="mediaPlayback" />
+        <service
+            android:name=".MiniKeepService2"
+            android:exported="false"
+            android:process=":mini"
+            android:foregroundServiceType="mediaPlayback" />
+        <service
+            android:name=".MiniKeepService3"
+            android:exported="false"
+            android:process=":mini"
+            android:foregroundServiceType="mediaPlayback" />
 
         <!-- Penjaga sambungan Shizuku: ringan, hanya menjaga dan memberi tahu, tidak mengubah sistem -->
         <service

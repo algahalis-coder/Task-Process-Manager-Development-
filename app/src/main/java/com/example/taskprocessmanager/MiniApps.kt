@@ -113,8 +113,26 @@ object MiniApps {
     }
 
     private fun writeInfo(app: MiniApp, renamed: Boolean = false) {
-        val j = JSONObject().put("code", app.code).put("name", app.name).put("created", app.created).put("renamed", renamed)
-        File(dataDir(app.code), "info.json").writeText(j.toString())
+        val f = File(dataDir(app.code), "info.json")
+        val j = try { JSONObject(f.readText()) } catch (e: Exception) { JSONObject() }
+        j.put("code", app.code).put("name", app.name).put("created", app.created).put("renamed", renamed)
+        f.writeText(j.toString())
+    }
+
+    /** Boleh jalan di latar belakang (musik tetap bunyi saat jendela ditinggalkan). Default mati. */
+    fun isBackground(code: String): Boolean = try {
+        JSONObject(File(dataDir(code), "info.json").readText()).optBoolean("bg", false)
+    } catch (e: Exception) {
+        false
+    }
+
+    fun setBackground(code: String, on: Boolean) {
+        try {
+            val f = File(dataDir(code), "info.json")
+            f.writeText(JSONObject(f.readText()).put("bg", on).toString())
+        } catch (e: Exception) {
+            // abaikan
+        }
     }
 
     fun create(ctx: Context, src: File): MiniResult {

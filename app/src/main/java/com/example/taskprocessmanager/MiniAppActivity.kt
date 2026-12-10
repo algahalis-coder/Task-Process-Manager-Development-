@@ -33,6 +33,7 @@ class MiniAppActivity : ComponentActivity() {
     private var web: WebView? = null
     private var code: String = ""
     private var appName: String = ""
+    private var bg = false
 
     @Volatile private var trusted = true
     private var dialogShowing = false
@@ -121,6 +122,7 @@ class MiniAppActivity : ComponentActivity() {
             return
         }
         appName = app.name
+        bg = MiniApps.isBackground(code)
         try {
             setTaskDescription(ActivityManager.TaskDescription(app.name, MiniApps.icon(this, code)))
         } catch (e: Throwable) {
@@ -329,16 +331,18 @@ class MiniAppActivity : ComponentActivity() {
 
     override fun onPause() {
         super.onPause()
-        web?.onPause()
+        if (!bg) web?.onPause()
         if (code.isNotEmpty()) Thread { MiniApps.mirror(code) }.start()
     }
 
     override fun onResume() {
         super.onResume()
         web?.onResume()
+        if (bg && code.isNotEmpty()) MiniBg.start(this, code)
     }
 
     override fun onDestroy() {
+        if (bg && isFinishing && code.isNotEmpty()) MiniBg.stop(this, code)
         web?.destroy()
         web = null
         super.onDestroy()

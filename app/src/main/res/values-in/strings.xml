@@ -145,6 +145,11 @@
     <string name="mini_pin_add">Tambah</string>
     <string name="mini_pin_unsupported">Launcher HP-mu tidak mendukung pintasan.</string>
     <string name="mini_gone">Aplikasi ini sudah dihapus.</string>
+    <string name="mini_bg">Jalan di latar belakang</string>
+    <string name="mini_bg_note">Tetap berjalan (misalnya musik) saat jendela ditinggalkan. Berlaku saat aplikasi dibuka lagi.</string>
+    <string name="mini_bg_channel">Aplikasi mini di latar belakang</string>
+    <string name="mini_bg_running">Berjalan di latar belakang</string>
+    <string name="mini_bg_stop">Hentikan</string>
     <string name="mini_allow">Izinkan</string>
     <string name="mini_deny">Tolak</string>
     <string name="mini_perm_internet_q">Izinkan \"%1$s\" mengakses situs %2$s? Hanya situs ini, lewat HTTPS.</string>
