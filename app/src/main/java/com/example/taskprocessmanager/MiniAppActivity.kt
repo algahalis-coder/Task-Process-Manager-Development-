@@ -331,8 +331,26 @@ class MiniAppActivity : ComponentActivity() {
 
     override fun onPause() {
         super.onPause()
-        if (!bg) web?.onPause()
+        if (!bg) {
+            web?.onPause()
+        } else {
+            // tetap hidup di latar belakang: jangan biarkan WebView dan timer-nya tertidur
+            web?.onResume()
+            web?.resumeTimers()
+        }
         if (code.isNotEmpty()) Thread { MiniApps.mirror(code) }.start()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (bg && code.isNotEmpty()) {
+            TechLog.write("Aplikasi mini $code ditinggalkan (latar belakang aktif)")
+            val am = getSystemService(android.media.AudioManager::class.java)
+            val h = android.os.Handler(android.os.Looper.getMainLooper())
+            for (sec in listOf(3L, 15L)) {
+                h.postDelayed({ TechLog.write("Aplikasi mini $code: ${sec}s kemudian, musik aktif = ${am.isMusicActive}") }, sec * 1000)
+            }
+        }
     }
 
     override fun onResume() {
@@ -342,6 +360,7 @@ class MiniAppActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        if (bg && code.isNotEmpty()) TechLog.write("Aplikasi mini $code ditutup (isFinishing=$isFinishing)")
         if (bg && isFinishing && code.isNotEmpty()) MiniBg.stop(this, code)
         web?.destroy()
         web = null

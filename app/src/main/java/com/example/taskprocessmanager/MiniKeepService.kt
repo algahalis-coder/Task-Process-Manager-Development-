@@ -19,7 +19,20 @@ import android.os.IBinder
  * Tidak ada yang jalan diam-diam: notifikasi selalu tampil, dan semuanya berhenti saat aplikasi ditutup.
  */
 abstract class MiniKeepService : Service() {
+    private var wake: android.os.PowerManager.WakeLock? = null
+
     override fun onBind(intent: Intent?): IBinder? = null
+
+    private fun releaseWake() {
+        try { wake?.takeIf { it.isHeld }?.release() } catch (e: Exception) { }
+        wake = null
+    }
+
+    override fun onDestroy() {
+        releaseWake()
+        TechLog.write("Service latar belakang berhenti (${javaClass.simpleName})")
+        super.onDestroy()
+    }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val code = intent?.getStringExtra("code")
@@ -28,6 +41,7 @@ abstract class MiniKeepService : Service() {
             return START_NOT_STICKY
         }
         if (intent.action == ACTION_STOP) {
+            TechLog.write("Hentikan ditekan untuk aplikasi mini $code")
             closeApp(code)
             MiniBg.release(code)
             stopForeground(STOP_FOREGROUND_REMOVE)
@@ -62,12 +76,33 @@ abstract class MiniKeepService : Service() {
             .setContentText(getString(R.string.mini_bg_running))
             .setContentIntent(open)
             .setOngoing(true)
-            .addAction(Notification.Action.Builder(null, getString(R.string.mini_bg_stop), stop).build())
+            .addAction(
+                Notification.Action.Builder(
+                    android.graphics.drawable.Icon.createWithResource(this, R.drawable.ic_stat_notify),
+                    getString(R.string.mini_bg_stop), stop,
+                ).build(),
+            )
             .build()
-        if (Build.VERSION.SDK_INT >= 29) {
-            startForeground(7100 + slot, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
-        } else {
-            startForeground(7100 + slot, n)
+        try {
+            if (Build.VERSION.SDK_INT >= 29) {
+                startForeground(7100 + slot, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+            } else {
+                startForeground(7100 + slot, n)
+            }
+            TechLog.write("Service latar belakang jalan untuk $code (slot $slot)")
+        } catch (e: Exception) {
+            TechLog.write("Service latar belakang GAGAL startForeground: ${e.javaClass.simpleName} ${e.message}")
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        if (wake == null) {
+            try {
+                wake = getSystemService(android.os.PowerManager::class.java)
+                    .newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "tpm:mini$slot")
+                    .also { it.acquire(6 * 60 * 60 * 1000L) }
+            } catch (e: Exception) {
+                TechLog.write("Wake lock gagal: ${e.message}")
+            }
         }
         return START_NOT_STICKY
     }
