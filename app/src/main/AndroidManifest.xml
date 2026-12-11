@@ -48,6 +48,24 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
+        </activity>
+
+        <!-- Pintu masuk kiriman dari aplikasi lain (Bagikan); dijaga Kebijakan Koneksi Aplikasi (APC) -->
+        <activity
+            android:name=".ApcShareActivity"
+            android:exported="true"
+            android:label="@string/apc_share_label"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
         </activity>
 
         <!-- Aplikasi mini (HTML): proses terpisah, tugas terpisah, tanpa akses Shizuku -->

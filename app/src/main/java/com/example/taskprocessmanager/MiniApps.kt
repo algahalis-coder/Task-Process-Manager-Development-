@@ -384,7 +384,7 @@ object MiniApps {
                 dest.mkdirs()
                 legacyHtml(code).takeIf { it.exists() }?.renameTo(File(dest, "app.html"))
                 dataDir(code).renameTo(File(dest, "data"))
-                val perms = PermStore.files(code)
+                val perms = PermStore.files(code) + Apc.files(code)
                 if (perms.isNotEmpty()) {
                     File(dest, "permission").mkdirs()
                     perms.forEach { it.renameTo(File(dest, "permission/${it.name}")) }
@@ -447,7 +447,7 @@ object MiniApps {
             if (!AppFolders.hasAccess()) return
             AppFolders.ensure(PermStore.dir)
             AppFolders.appsData.listFiles()?.filter { it.isDirectory && get(it.name) != null }
-                ?.forEach { PermStore.ensureFiles(it.name); ensureResourceDirs(it.name) }
+                ?.forEach { PermStore.ensureFiles(it.name); Apc.ensure(it.name); ensureResourceDirs(it.name) }
         } catch (e: Exception) {
             TechLog.write("Gagal menyiapkan berkas izin: ${e.message}")
         }
@@ -575,8 +575,32 @@ object MiniApps {
             }
             val gone = pinned.filter { it.id !in apps }.map { it.id }
             if (gone.isNotEmpty()) sm.disableShortcuts(gone, ctx.getString(R.string.mini_gone))
+            publishShareTargets(ctx, sm)
         } catch (e: Exception) {
             // pintasan tidak boleh mengganggu aplikasi
+        }
+    }
+
+    private const val SHARE_CAT = "com.example.taskprocessmanager.category.MINI_SHARE"
+
+    /** Mini Aplikasi yang punya koneksi masuk dari aplikasi luar tampil sendiri di menu Bagikan. */
+    private fun publishShareTargets(ctx: Context, sm: android.content.pm.ShortcutManager) {
+        try {
+            val withIn = list().filter { app -> Apc.conns(app.code).any { it.pkg != Apc.TPM && (it.dir == Apc.IN || it.dir == Apc.BOTH) } }
+                .take(minOf(sm.maxShortcutCountPerActivity, 8))
+            val infos = withIn.map { app ->
+                android.content.pm.ShortcutInfo.Builder(ctx, "share-${app.code}")
+                    .setShortLabel(app.name.take(12))
+                    .setLongLabel(app.name)
+                    .setIcon(android.graphics.drawable.Icon.createWithBitmap(icon(ctx, app.code)))
+                    .setCategories(setOf(SHARE_CAT))
+                    .setLongLived(true)
+                    .setIntent(Intent(ctx, ApcShareActivity::class.java).setAction(Intent.ACTION_SEND))
+                    .build()
+            }
+            sm.dynamicShortcuts = infos
+        } catch (e: Exception) {
+            // menu Bagikan tidak boleh mengganggu aplikasi
         }
     }
 }

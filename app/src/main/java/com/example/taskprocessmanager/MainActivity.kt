@@ -57,6 +57,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         TechLog.installCrashHandler()
         auth = AuthController(this, vm)
+        ApcUi.fromIntent(intent)
         setContent {
             val ui by vm.state.collectAsStateWithLifecycle()
             val dark = when (ui.settings.themeMode) {
@@ -67,8 +68,17 @@ class MainActivity : ComponentActivity() {
             MaterialTheme(colorScheme = if (dark) darkColorScheme() else lightColorScheme()) {
                 MonitorApp(vm, auth)
                 if (ui.restoreOffer) RestoreDialog(vm)
+                val apcId by ApcUi.pending
+                val locked = ui.locked && auth.isActive(ui.settings) && ui.settings.lockOpen
+                apcId?.let { if (!locked) ApcApproveDialog(it) { ApcUi.pending.value = null } }
             }
         }
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        ApcUi.fromIntent(intent)
     }
 
     override fun onStart() {
@@ -98,6 +108,7 @@ class MainActivity : ComponentActivity() {
         }
         // Juga dipanggil saat kembali dari layar izin atau aplikasi Shizuku.
         vm.checkRestore()
+        Thread { MiniApps.syncShortcuts(applicationContext) }.start()
         vm.runLogRetention()
         vm.refreshRecentApps()
         vm.refreshShizuku()

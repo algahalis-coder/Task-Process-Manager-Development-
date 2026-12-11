@@ -64,6 +64,23 @@ object PermStore {
         return c.doFinal(data, 16, data.size - 16)
     }
 
+    /** Tulis / baca berkas .piv bebas (dipakai Kebijakan Koneksi Aplikasi). Terenkripsi sama seperti izin. */
+    fun writeRaw(name: String, json: JSONObject): Boolean = try {
+        if (!AppFolders.ensure(dir)) false
+        else { File(dir, name).writeBytes(seal(name, json.toString().toByteArray())); true }
+    } catch (e: Exception) {
+        TechLog.write("Gagal menyimpan $name: ${e.message}")
+        false
+    }
+
+    fun readRaw(name: String): JSONObject? = try {
+        val f = File(dir, name)
+        if (!AppFolders.hasAccess() || !f.isFile || f.length() > 65536) null
+        else JSONObject(String(open(name, f.readBytes()) ?: return null))
+    } catch (e: Exception) {
+        null
+    }
+
     /** Nilai izin (untuk Internet: nama situs), atau null bila tidak ada / tidak sah. */
     fun get(code: String, type: String): String? {
         return try {

@@ -129,6 +129,7 @@ class MiniOptions(private val act: Activity, private val code: String, private v
         val labels = arrayOf<CharSequence>(
             act.getString(R.string.opt_cache),
             act.getString(R.string.opt_perm),
+            act.getString(R.string.apc_title),
             act.getString(R.string.opt_add_shortcut),
         )
         show(
@@ -136,12 +137,72 @@ class MiniOptions(private val act: Activity, private val code: String, private v
                 when (which) {
                     0 -> showCache()
                     1 -> showPerms()
+                    2 -> showApc()
                     else -> {
                         val app = MiniApps.get(code)
                         if (app == null || !MiniApps.pinShortcut(act, app)) toast(R.string.mini_pin_unsupported)
                     }
                 }
             },
+        )
+    }
+
+    // ---- Kebijakan Koneksi Aplikasi (APC) ----
+
+    private fun dirLabel(d: String) = act.getString(
+        when (d) { Apc.IN -> R.string.apc_dir_in; Apc.OUT -> R.string.apc_dir_out; else -> R.string.apc_dir_both },
+    )
+
+    private fun typeLabel(t: String) = act.getString(
+        when (t) { Apc.TEXT -> R.string.apc_type_text; Apc.LINK -> R.string.apc_type_link; else -> R.string.apc_type_file },
+    )
+
+    private fun showApc() {
+        val conns = Apc.conns(code)
+        val labels = ArrayList<CharSequence>()
+        labels.add(act.getString(R.string.apc_enter_code))
+        for (c in conns) {
+            val t = c.label.ifEmpty { c.pkg } + " – " + dirLabel(c.dir) + " – " + c.types.joinToString(", ") { typeLabel(it) }
+            labels.add(act.getString(R.string.opt_perm_item, t))
+        }
+        show(
+            AlertDialog.Builder(act).setTitle(R.string.apc_title).setItems(labels.toTypedArray()) { _, which ->
+                if (which == 0) {
+                    showEnterCode()
+                } else {
+                    Apc.removeConn(code, conns[which - 1].pkg)
+                    Thread { MiniApps.syncShortcuts(act.applicationContext) }.start()
+                    showApc()
+                }
+            }.setNegativeButton(R.string.close, null),
+        )
+    }
+
+    private fun showEnterCode() {
+        val et = EditText(act).apply {
+            setSingleLine()
+            hint = "TC-000-000"
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
+        }
+        val box = FrameLayout(act).apply {
+            setPadding(act.dp(20), act.dp(8), act.dp(20), 0)
+            addView(et)
+        }
+        show(
+            AlertDialog.Builder(act).setTitle(R.string.apc_enter_code).setMessage(R.string.apc_enter_msg).setView(box)
+                .setPositiveButton(R.string.apc_send_code) { _, _ ->
+                    val r = Apc.redeem(act.applicationContext, et.text.toString(), code)
+                    toast(
+                        when (r) {
+                            Apc.Redeem.OK -> R.string.apc_code_ok
+                            Apc.Redeem.WRONG -> R.string.apc_code_wrong
+                            Apc.Redeem.EXPIRED -> R.string.apc_code_expired
+                            Apc.Redeem.LOCKED -> R.string.apc_code_locked
+                            Apc.Redeem.NONE -> R.string.apc_code_none
+                        },
+                    )
+                }
+                .setNegativeButton(R.string.close, null),
         )
     }
 

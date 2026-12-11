@@ -189,8 +189,21 @@ window.__tpmPip={list:list,x:window.scrollX,y:window.scrollY}})()"""
 for(var i=s.list.length-1;i>=0;i--){var o=s.list[i];if(o.s===null)o.e.removeAttribute('style');else o.e.setAttribute('style',o.s)}
 window.scrollTo(s.x,s.y);window.__tpmPip=null})()"""
 
+    private var inboxStamp = 0L
+
+    /** Kiriman baru dari aplikasi lain (APC): beri tahu halaman lewat event 'tpmreceive'. */
+    private fun deliverInbox() {
+        if (!trusted || code.isEmpty()) return
+        val stamp = Apc.inboxStamp(applicationContext, code)
+        if (stamp == inboxStamp) return
+        inboxStamp = stamp
+        val arr = Apc.inboxList(applicationContext, code)
+        if (arr != "[]") web?.evaluateJavascript("window.dispatchEvent(new CustomEvent('tpmreceive',{detail:$arr}))", null)
+    }
+
     private val mediaPoll = object : Runnable {
         override fun run() {
+            deliverInbox()
             web?.evaluateJavascript(
                 "(function(){var vs=document.querySelectorAll('video'),pv=null;" +
                     "for(var i=0;i<vs.length;i++){if(!vs[i].paused&&!vs[i].ended&&vs[i].videoWidth>0){pv=vs[i];break}}" +
@@ -342,6 +355,7 @@ window.scrollTo(s.x,s.y);window.__tpmPip=null})()"""
                     u.host.equals(allowedHost(), ignoreCase = true)
 
                 override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
+                    inboxStamp = 0L
                     trusted = url == null || isLocal(Uri.parse(url))
                 }
 
@@ -577,6 +591,7 @@ window.scrollTo(s.x,s.y);window.__tpmPip=null})()"""
     override fun onResume() {
         super.onResume()
         web?.onResume()
+        deliverInbox()
         if (bg && code.isNotEmpty()) MiniBg.start(this, code)
     }
 
@@ -691,6 +706,84 @@ window.scrollTo(s.x,s.y);window.__tpmPip=null})()"""
                 ?.let { android.util.Base64.encodeToString(it.readBytes(), android.util.Base64.NO_WRAP) }
         } catch (e: Exception) {
             null
+        }
+
+        // ---- Koneksi Aplikasi (APC): hanya data, dijaga kebijakan; tanpa Shizuku/ADB ----
+
+        /** Kiriman masuk dari aplikasi lain, JSON: [{id, from, fromLabel, type, text|name,size, ts}]. */
+        @JavascriptInterface
+        fun inbox(): String = if (trusted) Apc.inboxList(applicationContext, code) else "[]"
+
+        @JavascriptInterface
+        fun inboxFile(id: String): String? = if (trusted) Apc.inboxFileBase64(applicationContext, code, id) else null
+
+        @JavascriptInterface
+        fun inboxRemove(id: String): Boolean = trusted && Apc.inboxRemove(applicationContext, code, id)
+
+        /** Aplikasi yang tersambung lewat APC, JSON: [{pkg, label, dir, types}]. */
+        @JavascriptInterface
+        fun connections(): String {
+            val a = JSONArray()
+            if (trusted) {
+                for (c in Apc.conns(code)) {
+                    a.put(
+                        JSONObject().put("pkg", if (c.pkg == Apc.TPM) packageName else c.pkg).put("label", c.label)
+                            .put("dir", c.dir).put("types", JSONArray(c.types.toList())),
+                    )
+                }
+            }
+            return a.toString()
+        }
+
+        /** Kirim teks / tautan / file (nama file di data aplikasi ini) ke aplikasi yang diizinkan. */
+        @JavascriptInterface
+        fun send(pkg: String, type: String, data: String): Boolean {
+            if (!trusted || type !in Apc.TYPES) return false
+            val target = if (pkg == Apc.TPM) packageName else pkg
+            if (!Apc.allowed(applicationContext, code, target, Apc.OUT, type)) {
+                TechLog.write("APC: kirim $type dari $code ke $target diblokir")
+                return false
+            }
+            if (target == packageName) {
+                TechLog.write("APC: Task Process Manager belum menerima kiriman data")
+                return false
+            }
+            return try {
+                val i = Intent(Intent.ACTION_SEND).setPackage(target).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                if (type == Apc.FILE) {
+                    val f = file(data)?.takeIf { it.isFile } ?: return false
+                    val mime = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(f.extension.lowercase())
+                        ?: "application/octet-stream"
+                    val uri = androidx.core.content.FileProvider.getUriForFile(this@MiniAppActivity, "$packageName.files", f)
+                    i.setType(mime).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                } else {
+                    i.setType("text/plain").putExtra(Intent.EXTRA_TEXT, data.take(200_000))
+                }
+                startActivity(i)
+                TechLog.write("APC: aplikasi mini $code mengirim $type ke $target")
+                true
+            } catch (e: Exception) {
+                TechLog.write("APC: gagal mengirim ke $target: ${e.message}")
+                false
+            }
+        }
+
+        /** Buka aplikasi lain yang diizinkan (arah keluar). */
+        @JavascriptInterface
+        fun openApp(pkg: String): Boolean {
+            if (!trusted) return false
+            val target = if (pkg == Apc.TPM) packageName else pkg
+            if (!Apc.allowed(applicationContext, code, target, Apc.OUT, null)) {
+                TechLog.write("APC: buka $target dari $code diblokir")
+                return false
+            }
+            return try {
+                val i = packageManager.getLaunchIntentForPackage(target)?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) ?: return false
+                startActivity(i)
+                true
+            } catch (e: Exception) {
+                false
+            }
         }
 
         /** Buka pemilih foto/video; hasil lewat event 'tpmmedia' berisi [{url, type}]. */

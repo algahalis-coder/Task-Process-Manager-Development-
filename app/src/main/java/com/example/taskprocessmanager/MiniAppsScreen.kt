@@ -35,7 +35,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-private class MiniItem(val app: MiniApp, val icon: android.graphics.Bitmap, val perms: Map<String, String>, val cache: Long, val bg: Boolean)
+private class MiniItem(val app: MiniApp, val icon: android.graphics.Bitmap, val perms: Map<String, String>, val cache: Long, val bg: Boolean, val conns: List<Apc.Conn>)
 
 /** Daftar Aplikasi Mini: Buka, Ubah nama, Hapus (dipindah ke TMP, bisa dipulihkan). */
 @Composable
@@ -45,12 +45,16 @@ fun MiniAppsScreen() {
     val items by produceState<List<MiniItem>?>(null, refresh) {
         value = withContext(Dispatchers.IO) {
             MiniApps.syncShortcuts(ctx)
-            MiniApps.list().map { MiniItem(it, MiniApps.icon(ctx, it.code), PermStore.granted(it.code), MiniApps.cacheSize(it.code), MiniApps.isBackground(it.code)) }
+            MiniApps.list().map { MiniItem(it, MiniApps.icon(ctx, it.code), PermStore.granted(it.code), MiniApps.cacheSize(it.code), MiniApps.isBackground(it.code), Apc.conns(it.code)) }
         }
     }
     var renaming by remember { mutableStateOf<MiniApp?>(null) }
     var deleting by remember { mutableStateOf<MiniApp?>(null) }
     var permFor by remember { mutableStateOf<MiniApp?>(null) }
+    var taskCode by remember { mutableStateOf<Pair<String, Long>?>(null) }
+    val notifLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
+    ) { taskCode = Apc.newCode(ctx) }
     val list = items
 
     Column(Modifier.fillMaxWidth()) {
@@ -60,6 +64,23 @@ fun MiniAppsScreen() {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(16.dp),
         )
+        Column(Modifier.padding(horizontal = 16.dp)) {
+            OutlinedButton(onClick = {
+                if (android.os.Build.VERSION.SDK_INT >= 33 &&
+                    ctx.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
+                ) {
+                    notifLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                } else {
+                    taskCode = Apc.newCode(ctx)
+                }
+            }) { Text(stringResource(R.string.apc_make)) }
+            Text(
+                stringResource(R.string.apc_make_note),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        }
         when {
             list == null -> Text(stringResource(R.string.loading_data), modifier = Modifier.padding(16.dp))
             list.isEmpty() -> Text(stringResource(R.string.mini_empty), modifier = Modifier.padding(16.dp))
@@ -96,6 +117,34 @@ fun MiniAppsScreen() {
         }
     }
 
+    taskCode?.let { (c, exp) ->
+        var left by remember(c) { mutableIntStateOf(((exp - System.currentTimeMillis()) / 1000).toInt()) }
+        androidx.compose.runtime.LaunchedEffect(c) {
+            while (left > 0) {
+                kotlinx.coroutines.delay(1000)
+                left = ((exp - System.currentTimeMillis()) / 1000).toInt()
+            }
+            Apc.cancelCode(ctx)
+            taskCode = null
+        }
+        AlertDialog(
+            onDismissRequest = { Apc.cancelCode(ctx); taskCode = null },
+            title = { Text(stringResource(R.string.apc_make)) },
+            text = {
+                Column {
+                    Text(c, style = MaterialTheme.typography.headlineMedium)
+                    Text(stringResource(R.string.apc_code_left, left.coerceAtLeast(0)), modifier = Modifier.padding(top = 8.dp))
+                    Text(
+                        stringResource(R.string.apc_code_how),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                }
+            },
+            confirmButton = { TextButton(onClick = { Apc.cancelCode(ctx); taskCode = null }) { Text(stringResource(R.string.close)) } },
+        )
+    }
     renaming?.let { app ->
         var text by remember(app.code) { mutableStateOf(app.name) }
         AlertDialog(
@@ -119,6 +168,8 @@ fun MiniAppsScreen() {
         val cacheBytes = list?.firstOrNull { it.app.code == app.code }?.cache ?: 0L
         PermDialog(
             app, cur, cacheBytes,
+            conns = list?.firstOrNull { it.app.code == app.code }?.conns ?: emptyList(),
+            onRevokeConn = { Apc.removeConn(app.code, it); Thread { MiniApps.syncShortcuts(ctx) }.start(); refresh++ },
             onRevoke = { PermStore.revoke(app.code, it); refresh++ },
             bg = list?.firstOrNull { it.app.code == app.code }?.bg ?: false,
             onBg = { MiniApps.setBackground(app.code, it); refresh++ },
@@ -153,6 +204,8 @@ private fun PermDialog(
     app: MiniApp,
     perms: Map<String, String>,
     cacheBytes: Long,
+    conns: List<Apc.Conn>,
+    onRevokeConn: (String) -> Unit,
     bg: Boolean,
     onBg: (Boolean) -> Unit,
     onRevoke: (String) -> Unit,
@@ -178,6 +231,25 @@ private fun PermDialog(
                             modifier = Modifier.weight(1f),
                         )
                         TextButton(onClick = { onRevoke(type) }) { Text(stringResource(R.string.mini_revoke)) }
+                    }
+                }
+                Text(
+                    stringResource(R.string.apc_title),
+                    style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+                for (c in conns) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            c.label.ifEmpty { c.pkg } + " – " + stringResource(
+                                when (c.dir) { Apc.IN -> R.string.apc_dir_in; Apc.OUT -> R.string.apc_dir_out; else -> R.string.apc_dir_both },
+                            ) + " – " + c.types.joinToString(", ") {
+                                ctx.getString(when (it) { Apc.TEXT -> R.string.apc_type_text; Apc.LINK -> R.string.apc_type_link; else -> R.string.apc_type_file })
+                            },
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        TextButton(onClick = { onRevokeConn(c.pkg) }) { Text(stringResource(R.string.mini_revoke)) }
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
