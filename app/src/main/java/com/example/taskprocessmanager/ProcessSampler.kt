@@ -51,6 +51,8 @@ data class ProcessInfo(
     val customLabel: String?,
     /** True jika proses ini milik aplikasi ini sendiri (termasuk proses :service Shizuku). */
     val isSelf: Boolean = false,
+    /** True jika ini proses :service Shizuku milik aplikasi ini yang BUKAN layanan aktif (sisa lama). */
+    val staleService: Boolean = false,
     /** Total byte baca/tulis disk sejak proses mulai; -1 jika tidak dibaca. */
     val ioRead: Long = -1L,
     val ioWrite: Long = -1L,
@@ -77,7 +79,7 @@ data class ProcessInfo(
     val isApp: Boolean get() = label != null && !isGroup
 
     /** Hanya aplikasi yang dikenali, selain aplikasi ini sendiri, yang boleh dimatikan atau diberi mode. */
-    val killable: Boolean get() = isApp && !isSelf
+    val killable: Boolean get() = isApp && (!isSelf || staleService)
 
     /** Kunci penyimpanan nama label buatan: paket untuk aplikasi, nama proses untuk lainnya. */
     val isMiniProcess: Boolean get() = isSelf && name.endsWith(":mini")

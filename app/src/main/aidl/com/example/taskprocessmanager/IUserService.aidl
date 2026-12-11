@@ -49,4 +49,7 @@ interface IUserService {
 
     // Tujuan tautan simbolik, hanya untuk /proc/<pid>/exe. Kosong = tidak terbaca.
     String readLink(String path) = 14;
+
+    // PID proses layanan ini sendiri. -1 = tidak diketahui (mode cadangan tanpa proses layanan).
+    int getPid() = 15;
 }

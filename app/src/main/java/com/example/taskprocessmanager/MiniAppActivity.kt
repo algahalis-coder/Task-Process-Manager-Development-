@@ -614,7 +614,10 @@ if(s){window.scrollTo(s.x,s.y);window.__tpmPip=null}})()"""
             })
             // Catat fungsi tombol media (sebelumnya/selanjutnya) yang didaftarkan halaman lewat Media Session
             val msScript = "(function(){if(window.__tpmMS)return;var h={};window.__tpmMS=h;try{var ms=navigator.mediaSession;if(!ms)return;" +
-                "var o=ms.setActionHandler.bind(ms);ms.setActionHandler=function(a,f){h[a]=f;return o(a,f)}}catch(e){}})();"
+                "var o=ms.setActionHandler.bind(ms);ms.setActionHandler=function(a,f){h[a]=f;return o(a,f)}}catch(e){}})();" +
+                // Catat nama dari <a download="nama"> karena WebView tidak meneruskannya ke pengunduh
+                "(function(){document.addEventListener('click',function(e){try{var a=e.target&&e.target.closest?e.target.closest('a[download]'):null;" +
+                "if(a){window.__tpmDlName=a.getAttribute('download')||'';window.__tpmDlT=Date.now();}}catch(x){}},true)})();"
             try {
                 if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
                     WebViewCompat.addDocumentStartJavaScript(wv, msScript, setOf("*"))
@@ -623,7 +626,20 @@ if(s){window.scrollTo(s.x,s.y);window.__tpmPip=null}})()"""
                 MiniEvents.minor(code, "Skrip Media Session tidak terpasang: ${e.message}")
             }
             if (MiniApps.takeWebCacheFlag(applicationContext)) wv.clearCache(true)
-            wv.setDownloadListener { url, ua, cd, mime, _ -> onDownload(url, ua, cd, mime, null) }
+            wv.setDownloadListener { url, ua, cd, mime, _ ->
+                val weak = url.startsWith("blob:") || url.startsWith("data:")
+                if (!weak && !cd.isNullOrEmpty()) {
+                    onDownload(url, ua, cd, mime, null)
+                } else {
+                    // Ambil nama dari atribut download yang diklik barusan (maks 5 detik lalu)
+                    wv.evaluateJavascript("(function(){var n=window.__tpmDlName,t=window.__tpmDlT;window.__tpmDlName=null;return (n&&Date.now()-t<5000)?n:''})()") { r ->
+                        val n = try { org.json.JSONArray("[" + (r ?: "null") + "]").optString(0, "") } catch (e: Exception) { "" }
+                        val nm = if (n == "null") "" else n
+                        MiniEvents.minor(code, "Nama unduhan dari atribut download: " + (if (nm.isEmpty()) "(tidak ada)" else nm))
+                        onDownload(url, ua, cd, mime, nm.ifEmpty { null })
+                    }
+                }
+            }
             wv.loadDataWithBaseURL(localBase, withCsp(html), "text/html", "utf-8", null)
         } catch (e: Throwable) {
             TechLog.write("Aplikasi mini $code gagal dimuat: ${e.message}")

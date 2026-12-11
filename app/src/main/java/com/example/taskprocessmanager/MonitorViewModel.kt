@@ -333,7 +333,15 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun sampleProcessesOnce() {
         val raw = shizuku.sampleProcesses() ?: return
-        val parsed = sampler.parse(raw, resolver, _state.value.customLabels, selfPkg)
+        val parsed0 = sampler.parse(raw, resolver, _state.value.customLabels, selfPkg)
+        val activePid = shizuku.servicePid
+        val parsed = if (activePid > 0) {
+            parsed0.map { p ->
+                if (p.isSelf && p.pid != activePid && p.name == "$selfPkg:service") p.copy(staleService = true) else p
+            }
+        } else {
+            parsed0
+        }
         val netOn = _state.value.settings.effNet
         val netNow = uidNetBps
         val pssNow = pssKb
@@ -498,7 +506,7 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
 
         // Cadangan: frame yang digambar aplikasi yang sedang terlihat.
         val candidates = procs
-            .filter { it.killable && it.oomAdj <= 200 }
+            .filter { it.killable && !it.isSelf && it.oomAdj <= 200 }
             .mapNotNull { it.pkg }
             .distinct()
             .take(5)
@@ -567,7 +575,7 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
             } else {
                 listOf(target)
             }
-            ).filter { !it.isSelf } // jaga-jaga: aplikasi ini tidak pernah mematikan dirinya sendiri
+            ).filter { !it.isSelf || it.staleService } // jaga-jaga: aplikasi ini tidak pernah mematikan dirinya sendiri
         if (victims.isEmpty()) return
 
         _state.update { st ->
@@ -684,7 +692,7 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
     /** Terapkan [mode] ke aplikasi milik [target] (per paket, bukan per proses). */
     fun setMode(target: ProcessInfo, mode: Int) {
         val pkg = target.pkg ?: return
-        if (!target.killable) return
+        if (!target.killable || target.isSelf) return
         applyModeTo(pkg, target.displayName, mode)
     }
 

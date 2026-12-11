@@ -169,6 +169,8 @@ class ShellBackend(private val run: (script: String, timeoutMs: Long) -> String)
         return out
     }
 
+    override fun getPid(): Int = -1
+
     override fun killPid(pid: Int, signal: Int): Int {
         if (pid <= 1) return -1
         val (_, rc) = cmdRc(listOf("kill", "-$signal", pid.toString()))

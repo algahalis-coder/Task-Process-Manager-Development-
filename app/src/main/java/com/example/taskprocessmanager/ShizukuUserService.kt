@@ -112,6 +112,8 @@ class ShizukuUserService : IUserService.Stub() {
         return sb.toString()
     }
 
+    override fun getPid(): Int = android.os.Process.myPid()
+
     override fun killPid(pid: Int, signal: Int): Int {
         return try {
             Os.kill(pid, signal)

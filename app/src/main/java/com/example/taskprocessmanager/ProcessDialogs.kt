@@ -163,7 +163,7 @@ private fun ActionMenuDialog(
                 MenuItem(stringResource(R.string.menu_kill), p.killable, onKill)
                 MenuItem(stringResource(R.string.menu_kill_tree), p.killable, onKillTree)
                 if (showMode) {
-                    MenuItem(stringResource(R.string.menu_mode), p.killable, onMode)
+                    MenuItem(stringResource(R.string.menu_mode), p.killable && !p.isSelf, onMode)
                 }
                 if (!p.killable) {
                     Text(

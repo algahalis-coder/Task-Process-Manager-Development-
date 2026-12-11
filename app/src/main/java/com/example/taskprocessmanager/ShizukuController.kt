@@ -29,7 +29,7 @@ fun ShizukuStatus.text(ctx: Context): String = ctx.getString(
 )
 
 /** Mengelola koneksi ke Shizuku dan user service yang membaca /proc. */
-class ShizukuController(context: Context) {
+class ShizukuController(private val context: Context) {
 
     private val _status = MutableStateFlow(ShizukuStatus.NOT_RUNNING)
     val status: StateFlow<ShizukuStatus> = _status.asStateFlow()
@@ -183,9 +183,58 @@ class ShizukuController(context: Context) {
 
     val isReady: Boolean get() = service != null
 
+    /** PID layanan aktif (proses :service yang tersambung); -1 jika belum diketahui. */
+    @Volatile
+    var servicePid: Int = -1
+        private set
+
+    /**
+     * Dipanggil setelah tersambung: catat PID layanan aktif dan proses :service lain milik
+     * aplikasi ini (sisa lama), lalu matikan sisa itu. Hasilnya masuk log untuk mencari penyebabnya.
+     */
+    private fun inspectServices() {
+        val svc = service ?: return
+        Thread {
+            try {
+                val pid = svc.getPid()
+                servicePid = pid
+                if (pid <= 0) {
+                    note("Layanan aktif: PID tidak diketahui; pembersihan dilewati")
+                    return@Thread
+                }
+                val raw = svc.sampleProcesses()
+                val up = try {
+                    svc.readFile("/proc/uptime").trim().split(' ')[0].toDouble()
+                } catch (e: Exception) {
+                    -1.0
+                }
+                val target = context.packageName + ":service"
+                val others = ArrayList<Pair<Int, Long>>()
+                raw.lineSequence().forEach { line ->
+                    val p = line.split('\t', limit = 13)
+                    if (p.size >= 11 && p[10] == target) {
+                        val q = p[0].toIntOrNull() ?: return@forEach
+                        if (q != pid) {
+                            val age = if (up > 0) (up - (p[6].toLongOrNull() ?: 0L) / 100.0).toLong() else -1L
+                            others.add(q to age)
+                        }
+                    }
+                }
+                note("Layanan aktif PID $pid; proses :service lain: " +
+                    if (others.isEmpty()) "tidak ada" else others.joinToString { "PID ${it.first} umur ${it.second} dtk" })
+                for ((q, age) in others) {
+                    val rc = svc.killPid(q, 9)
+                    note("Bersihkan :service sisa PID $q (umur $age dtk): " + if (rc == 0) "dimatikan" else "gagal errno $rc")
+                }
+            } catch (e: Throwable) {
+                note("Pemeriksaan :service gagal: ${e.javaClass.simpleName}: ${e.message}")
+            }
+        }.start()
+    }
+
     private val userServiceArgs: Shizuku.UserServiceArgs = Shizuku.UserServiceArgs(
         ComponentName(context.packageName, ShizukuUserService::class.java.name),
-    ).processNameSuffix("service").version(8)
+    ).processNameSuffix("service").daemon(false).version(9)
 
     private val connection: ServiceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
@@ -195,6 +244,7 @@ class ShizukuController(context: Context) {
                 setOptions(options)
                 note("Layanan tersambung")
                 _status.value = ShizukuStatus.READY
+                inspectServices()
             } else {
                 note("onServiceConnected: binder null atau mati")
             }
@@ -203,6 +253,7 @@ class ShizukuController(context: Context) {
         override fun onServiceDisconnected(name: ComponentName?) {
             if (service is ShellBackend) return
             service = null
+            servicePid = -1
             val now = System.currentTimeMillis()
             if (now - firstDisconnectAt > 60_000) {
                 firstDisconnectAt = now
