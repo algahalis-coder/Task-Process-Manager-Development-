@@ -66,6 +66,12 @@ fun MiniAppsScreen() {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(16.dp),
         )
+        var seg by remember { mutableIntStateOf(Downloader.segments(ctx)) }
+        Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.dl_seg_label, seg), modifier = Modifier.weight(1f))
+            TextButton(onClick = { seg = (seg - 1).coerceAtLeast(1); Downloader.setSegments(ctx, seg) }) { Text("−") }
+            TextButton(onClick = { seg = (seg + 1).coerceAtMost(16); Downloader.setSegments(ctx, seg) }) { Text("+") }
+        }
         Column(Modifier.padding(horizontal = 16.dp)) {
             OutlinedButton(onClick = {
                 if (android.os.Build.VERSION.SDK_INT >= 33 &&
@@ -176,7 +182,7 @@ fun MiniAppsScreen() {
             onRevoke = { PermStore.revoke(app.code, it); refresh++ },
             bg = list?.firstOrNull { it.app.code == app.code }?.bg ?: false,
             onBg = { MiniApps.setBackground(app.code, it); refresh++ },
-            onClearCache = { MiniApps.clearCache(app.code); refresh++ },
+            onClearCache = { MiniApps.clearCache(app.code); MiniApps.requestWebCacheClear(ctx); refresh++ },
             onPin = {
                 if (!MiniApps.pinShortcut(ctx, app)) {
                     Toast.makeText(ctx, ctx.getString(R.string.mini_pin_unsupported), Toast.LENGTH_LONG).show()
@@ -231,6 +237,7 @@ private fun PermDialog(
                             when (type) {
                                 PermStore.INTERNET -> stringResource(R.string.mini_perm_internet, value)
                                 PermStore.STORAGE -> stringResource(R.string.mini_perm_storage)
+                                PermStore.DOWNLOAD -> stringResource(R.string.mini_perm_download)
                                 else -> stringResource(R.string.mini_perm_media)
                             },
                             modifier = Modifier.weight(1f),

@@ -243,6 +243,7 @@ object LogRetention {
                 }
             }
             MiniEvents.retention(now)
+            Downloader.cleanup()
             // 2. Berkas di TMP: 14 hari dihapus, 7 hari ganti ekstensi jadi .tmp.
             //    Kejadian (events-*): Besar dihapus setelah 14 hari di TMP, Kecil setelah 7 hari; ekstensinya tidak diganti.
             AppFolders.tmp.listFiles()?.forEach { f ->

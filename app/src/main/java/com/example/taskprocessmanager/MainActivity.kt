@@ -108,7 +108,10 @@ class MainActivity : ComponentActivity() {
         }
         // Juga dipanggil saat kembali dari layar izin atau aplikasi Shizuku.
         vm.checkRestore()
-        Thread { MiniApps.syncShortcuts(applicationContext) }.start()
+        Thread {
+            MiniApps.syncShortcuts(applicationContext)
+            Downloader.resumePending(applicationContext)
+        }.start()
         vm.runLogRetention()
         vm.refreshRecentApps()
         vm.refreshShizuku()

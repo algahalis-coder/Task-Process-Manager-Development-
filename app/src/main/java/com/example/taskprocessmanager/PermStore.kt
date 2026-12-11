@@ -19,7 +19,8 @@ object PermStore {
     const val INTERNET = "Internet"
     const val STORAGE = "Storage"
     const val ALLOWED_FILE = "AllowedFile"
-    val TYPES = listOf(INTERNET, STORAGE, ALLOWED_FILE)
+    const val DOWNLOAD = "Download"
+    val TYPES = listOf(INTERNET, STORAGE, ALLOWED_FILE, DOWNLOAD)
 
     private const val ALIAS = "tpm_piv_key"
     private val MAGIC = byteArrayOf('P'.code.toByte(), 'I'.code.toByte(), 'V'.code.toByte(), '1'.code.toByte())

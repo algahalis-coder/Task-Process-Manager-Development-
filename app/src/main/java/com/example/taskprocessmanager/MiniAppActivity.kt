@@ -14,6 +14,8 @@ import android.graphics.drawable.Icon
 import android.util.Rational
 import android.view.WindowManager
 import androidx.core.content.ContextCompat
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
@@ -49,6 +51,9 @@ class MiniAppActivity : ComponentActivity() {
     private var pipAuto = true
     private var hasMedia = false
     private var hasVideo = false
+    private var hasPrev = false
+    private var hasNext = false
+    private var addr = ""
     private var videoW = 16
     private var videoH = 9
     private var gear: GearButton? = null
@@ -116,13 +121,31 @@ class MiniAppActivity : ComponentActivity() {
 
     private val pipAction get() = "com.example.taskprocessmanager.MINI_PIP_TOGGLE.$code"
 
-    private fun playPauseAction(): RemoteAction {
+    private fun remote(act: String, icon: Int, label: Int, req: Int): RemoteAction {
         val pi = PendingIntent.getBroadcast(
-            this, 0, Intent(pipAction).setPackage(packageName),
+            this, req, Intent(pipAction).setPackage(packageName).putExtra("act", act),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val t = getString(R.string.opt_play_pause)
-        return RemoteAction(Icon.createWithResource(this, R.drawable.ic_pip_playpause), t, t, pi)
+        val t = getString(label)
+        return RemoteAction(Icon.createWithResource(this, icon), t, t, pi)
+    }
+
+    /** Sebelumnya / Putar-Jeda / Selanjutnya; yang pertama dan terakhir hanya bila halaman mendaftarkannya dan HP mengizinkan 3 tombol. */
+    private fun pipActions(): List<RemoteAction> {
+        val max = try { maxNumPictureInPictureActions } catch (e: Exception) { 1 }
+        val list = ArrayList<RemoteAction>()
+        if (hasPrev && max >= 3) list.add(remote("prev", R.drawable.ic_pip_prev, R.string.opt_pip_prev, 1))
+        list.add(remote("toggle", R.drawable.ic_pip_playpause, R.string.opt_play_pause, 2))
+        if (hasNext && max >= 3) list.add(remote("next", R.drawable.ic_pip_next, R.string.opt_pip_next, 3))
+        return list
+    }
+
+    private fun mediaAction(name: String) {
+        MiniEvents.minor(code, "Tombol PiP: $name")
+        web?.evaluateJavascript(
+            "(function(){var f=window.__tpmMS&&window.__tpmMS['$name'];if(typeof f==='function'){f({action:'$name'})}})()",
+            null,
+        )
     }
 
     private fun pipParams(): PictureInPictureParams {
@@ -130,7 +153,7 @@ class MiniAppActivity : ComponentActivity() {
         val r = if (ratio in 0.45..2.35) Rational(videoW, videoH) else Rational(16, 9)
         val b = PictureInPictureParams.Builder().setAspectRatio(r)
         if (android.os.Build.VERSION.SDK_INT >= 31) b.setAutoEnterEnabled(pipAuto && hasVideo)
-        if (hasMedia) b.setActions(listOf(playPauseAction()))
+        if (hasMedia) b.setActions(pipActions())
         return b.build()
     }
 
@@ -248,7 +271,7 @@ if(s){window.scrollTo(s.x,s.y);window.__tpmPip=null}})()"""
                 "(function(){var vs=document.querySelectorAll('video'),pv=null;" +
                     "for(var i=0;i<vs.length;i++){if(!vs[i].paused&&!vs[i].ended&&vs[i].videoWidth>0){pv=vs[i];break}}" +
                     "var md=document.querySelector('video,audio');" +
-                    "return (md?1:0)+','+(pv?1:0)+','+(pv?pv.videoWidth:0)+','+(pv?pv.videoHeight:0)+','+document.visibilityState+','+(md?(md.paused?'jeda':'main'):'-')+','+window.innerWidth})()",
+                    "return (md?1:0)+','+(pv?1:0)+','+(pv?pv.videoWidth:0)+','+(pv?pv.videoHeight:0)+','+document.visibilityState+','+(md?(md.paused?'jeda':'main'):'-')+','+window.innerWidth+','+(window.__tpmMS&&typeof window.__tpmMS.previoustrack==='function'?1:0)+','+(window.__tpmMS&&typeof window.__tpmMS.nexttrack==='function'?1:0)})()",
             ) { r ->
                 val a = r?.trim('"')?.split(",") ?: return@evaluateJavascript
                 if (a.size < 4) return@evaluateJavascript
@@ -259,6 +282,16 @@ if(s){window.scrollTo(s.x,s.y);window.__tpmPip=null}})()"""
                 if (a.size >= 7) {
                     if (a[4] != lastVis) { MiniEvents.minor(code, "Halaman ${a[4]}"); lastVis = a[4] }
                     if (a[5] != lastPaused) { MiniEvents.minor(code, "Media ${a[5]} (lebar halaman ${a[6]})"); lastPaused = a[5] }
+                }
+                if (a.size >= 9) {
+                    val p = a[7] == "1"
+                    val nx = a[8] == "1"
+                    if (p != hasPrev || nx != hasNext) {
+                        hasPrev = p
+                        hasNext = nx
+                        MiniEvents.minor(code, "Tombol media halaman: sebelumnya=$p selanjutnya=$nx")
+                        updatePip()
+                    }
                 }
                 // saat PiP sedang berjalan, video sudah dibuat memenuhi halaman; jangan ubah ukuran lagi
                 if (isInPictureInPictureMode) return@evaluateJavascript
@@ -275,6 +308,58 @@ if(s){window.scrollTo(s.x,s.y);window.__tpmPip=null}})()"""
                 }
             }
             if (!isDestroyed) watchHandler.postDelayed(this, 3000)
+        }
+    }
+
+    // ---- Unduhan: izin Download + situs yang diizinkan; antrean dan karantina di Downloader ----
+
+    private fun toastRes(r: Int) = android.widget.Toast.makeText(this, r, android.widget.Toast.LENGTH_LONG).show()
+
+    private fun onDownload(url: String, ua: String?, cd: String?, mime: String?, nameOverride: String?) {
+        val name = nameOverride ?: android.webkit.URLUtil.guessFileName(url, cd, mime)
+        if (PermStore.get(code, PermStore.DOWNLOAD) == null) {
+            askType(PermStore.DOWNLOAD)
+            return
+        }
+        when {
+            url.startsWith("https://") -> {
+                val host = try { Uri.parse(url).host } catch (e: Exception) { null }
+                if (host == null || !host.equals(allowedHost(), ignoreCase = true)) {
+                    MiniEvents.major(code, "Unduhan diblokir (situs tidak diizinkan): $host")
+                    toastRes(R.string.dl_blocked_host)
+                    return
+                }
+                val ck = android.webkit.CookieManager.getInstance().getCookie(url)
+                val ref = web?.url?.takeIf { it.startsWith("https://") && !it.contains(localHost) }
+                val agent = ua ?: web?.settings?.userAgentString
+                Thread {
+                    val id = Downloader.enqueue(applicationContext, code, url, name, agent, ref, ck)
+                    runOnUiThread {
+                        if (id != null) android.widget.Toast.makeText(this, getString(R.string.dl_started, Downloader.cleanName(name)), android.widget.Toast.LENGTH_SHORT).show()
+                        else toastRes(R.string.dl_blocked_other)
+                    }
+                }.start()
+            }
+            url.startsWith("data:") && trusted -> {
+                val comma = url.indexOf(',')
+                if (comma < 0) { toastRes(R.string.dl_blocked_other); return }
+                val meta = url.substring(5, comma)
+                val body = url.substring(comma + 1)
+                Thread {
+                    val bytes = try {
+                        if (meta.endsWith(";base64")) android.util.Base64.decode(body, android.util.Base64.DEFAULT) else Uri.decode(body).toByteArray()
+                    } catch (e: Exception) { null }
+                    val ok = bytes != null && Downloader.saveLocal(applicationContext, code, name, bytes)
+                    runOnUiThread { if (ok) android.widget.Toast.makeText(this, getString(R.string.dl_saved, Downloader.cleanName(name)), android.widget.Toast.LENGTH_SHORT).show() else toastRes(R.string.dl_blocked_other) }
+                }.start()
+            }
+            url.startsWith("blob:") && trusted -> {
+                val js = "(function(){fetch(${JSONObject.quote(url)}).then(function(r){return r.blob()}).then(function(b){" +
+                    "if(b.size>$DL_BLOB_MAX)return;var fr=new FileReader();" +
+                    "fr.onload=function(){TPM.saveFile(${JSONObject.quote(name)},String(fr.result).split(',')[1]||'')};fr.readAsDataURL(b)})})()"
+                web?.evaluateJavascript(js, null)
+            }
+            else -> toastRes(R.string.dl_blocked_other)
         }
     }
 
@@ -302,13 +387,16 @@ if(s){window.scrollTo(s.x,s.y);window.__tpmPip=null}})()"""
         chooser = null
     }
 
+    private val localHost get() = "${code.lowercase()}.taskpro.localhost"
+    private val localBase get() = "https://$localHost/html/$addr/"
+
     private fun deliverMedia(uris: List<Uri>) {
         val arr = JSONArray()
         for (u in uris) {
             val id = ++mediaCounter
             media[id] = u
             arr.put(
-                JSONObject().put("url", "https://$LOCAL/__media/$id")
+                JSONObject().put("url", "${localBase}__media/$id")
                     .put("type", contentResolver.getType(u) ?: "application/octet-stream"),
             )
         }
@@ -330,7 +418,8 @@ if(s){window.scrollTo(s.x,s.y);window.__tpmPip=null}})()"""
         }
         appName = app.name
         bg = MiniApps.isBackground(code)
-        MiniEvents.major(code, "Dibuka (bg=$bg)")
+        addr = MiniApps.addr(code)
+        MiniEvents.major(code, "Dibuka (bg=$bg) alamat=$localHost/html/$addr/")
         try {
             setTaskDescription(ActivityManager.TaskDescription(app.name, MiniApps.icon(this, code)))
         } catch (e: Throwable) {
@@ -401,7 +490,7 @@ if(s){window.scrollTo(s.x,s.y);window.__tpmPip=null}})()"""
             }
             wv.webViewClient = object : WebViewClient() {
                 private fun isLocal(u: Uri) = u.scheme == "data" || u.scheme == "blob" || u.scheme == "about" ||
-                    (u.scheme == "https" && u.host == LOCAL)
+                    (u.scheme == "https" && u.host == localHost)
 
                 private fun isAllowedExternal(u: Uri) = u.scheme == "https" && !u.host.isNullOrEmpty() &&
                     u.host.equals(allowedHost(), ignoreCase = true)
@@ -421,8 +510,11 @@ if(s){window.scrollTo(s.x,s.y);window.__tpmPip=null}})()"""
 
                 override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
                     val u = request.url
-                    if (u.scheme == "https" && u.host == LOCAL) {
-                        val path = u.path.orEmpty()
+                    if (u.scheme == "https" && u.host == localHost) {
+                        val full = u.path.orEmpty()
+                        val prefix = "/html/$addr"
+                        if (!full.startsWith("$prefix/")) return notFound()
+                        val path = full.removePrefix(prefix)
                         if (path.startsWith("/__media/")) {
                             val uri = path.removePrefix("/__media/").toIntOrNull()?.let { media[it] }
                             val mime = uri?.let { contentResolver.getType(it) } ?: "application/octet-stream"
@@ -481,6 +573,7 @@ if(s){window.scrollTo(s.x,s.y);window.__tpmPip=null}})()"""
                         MiniBg.stop(this@MiniAppActivity, code)
                     }
                 }
+                override fun clearWebCache() { web?.clearCache(true); MiniEvents.minor(code, "Cache WebView dikosongkan") }
                 override fun keepOnChanged() = applyKeepOn()
                 override fun orientChanged() = applyOrientation()
                 override fun pipPrefChanged() {
@@ -503,7 +596,13 @@ if(s){window.scrollTo(s.x,s.y);window.__tpmPip=null}})()"""
             gear = g
             root.addView(g, g.layoutParamsForRoot())
             val r = object : BroadcastReceiver() {
-                override fun onReceive(c: Context?, i: Intent?) = togglePlayback()
+                override fun onReceive(c: Context?, i: Intent?) {
+                    when (i?.getStringExtra("act")) {
+                        "prev" -> mediaAction("previoustrack")
+                        "next" -> mediaAction("nexttrack")
+                        else -> togglePlayback()
+                    }
+                }
             }
             pipReceiver = r
             ContextCompat.registerReceiver(this, r, IntentFilter(pipAction), ContextCompat.RECEIVER_NOT_EXPORTED)
@@ -513,7 +612,19 @@ if(s){window.scrollTo(s.x,s.y);window.__tpmPip=null}})()"""
                     if (customView != null) exitFullscreen() else if (wv.canGoBack()) wv.goBack() else finish()
                 }
             })
-            wv.loadDataWithBaseURL("https://$LOCAL/", withCsp(html), "text/html", "utf-8", null)
+            // Catat fungsi tombol media (sebelumnya/selanjutnya) yang didaftarkan halaman lewat Media Session
+            val msScript = "(function(){if(window.__tpmMS)return;var h={};window.__tpmMS=h;try{var ms=navigator.mediaSession;if(!ms)return;" +
+                "var o=ms.setActionHandler.bind(ms);ms.setActionHandler=function(a,f){h[a]=f;return o(a,f)}}catch(e){}})();"
+            try {
+                if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                    WebViewCompat.addDocumentStartJavaScript(wv, msScript, setOf("*"))
+                }
+            } catch (e: Throwable) {
+                MiniEvents.minor(code, "Skrip Media Session tidak terpasang: ${e.message}")
+            }
+            if (MiniApps.takeWebCacheFlag(applicationContext)) wv.clearCache(true)
+            wv.setDownloadListener { url, ua, cd, mime, _ -> onDownload(url, ua, cd, mime, null) }
+            wv.loadDataWithBaseURL(localBase, withCsp(html), "text/html", "utf-8", null)
         } catch (e: Throwable) {
             TechLog.write("Aplikasi mini $code gagal dimuat: ${e.message}")
             showMessage(getString(R.string.mini_load_fail))
@@ -563,8 +674,11 @@ if(s){window.scrollTo(s.x,s.y);window.__tpmPip=null}})()"""
         runOnUiThread {
             if (dialogShowing || isFinishing || type in deniedTypes) return@runOnUiThread
             dialogShowing = true
-            var msg = if (type == PermStore.STORAGE) getString(R.string.mini_perm_storage_q, appName)
-            else getString(R.string.mini_perm_media_q, appName)
+            var msg = when (type) {
+                PermStore.STORAGE -> getString(R.string.mini_perm_storage_q, appName)
+                PermStore.DOWNLOAD -> getString(R.string.mini_perm_download_q, appName)
+                else -> getString(R.string.mini_perm_media_q, appName)
+            }
             if (type == PermStore.STORAGE && PermStore.get(code, PermStore.INTERNET) != null) {
                 msg += "\n\n" + getString(R.string.mini_perm_storage_net)
             }
@@ -575,6 +689,9 @@ if(s){window.scrollTo(s.x,s.y);window.__tpmPip=null}})()"""
                     if (PermStore.grant(code, type, "1")) {
                         if (type == PermStore.ALLOWED_FILE) {
                             android.widget.Toast.makeText(this, R.string.mini_perm_retry, android.widget.Toast.LENGTH_LONG).show()
+                        }
+                        if (type == PermStore.DOWNLOAD) {
+                            android.widget.Toast.makeText(this, R.string.dl_perm_retry, android.widget.Toast.LENGTH_LONG).show()
                         }
                         web?.evaluateJavascript("window.dispatchEvent(new CustomEvent('tpmperm',{detail:'$type'}))", null)
                     }
@@ -715,7 +832,7 @@ if(s){window.scrollTo(s.x,s.y);window.__tpmPip=null}})()"""
         @JavascriptInterface
         fun request(type: String) {
             val t = alias(type)
-            if (trusted && (t == PermStore.STORAGE || t == PermStore.ALLOWED_FILE) && PermStore.get(code, t) == null) askType(t)
+            if (trusted && (t == PermStore.STORAGE || t == PermStore.ALLOWED_FILE || t == PermStore.DOWNLOAD) && PermStore.get(code, t) == null) askType(t)
         }
 
         private val storageRoot = File("/storage/emulated/0")
@@ -727,7 +844,7 @@ if(s){window.scrollTo(s.x,s.y);window.__tpmPip=null}})()"""
                 val f = File(rootC, rel.trimStart('/')).canonicalFile
                 if (f.path != rootC.path && !f.path.startsWith(rootC.path + "/")) return null
                 val blocked = listOf(
-                    File(AppFolders.root, ".lib32"), File(AppFolders.root, ".kamus"), AppFolders.appsData,
+                    File(AppFolders.root, ".lib32"), File(AppFolders.root, ".kamus"), File(AppFolders.root, ".downet"), AppFolders.appsData,
                 ).map { it.canonicalPath }
                 if (blocked.any { f.path == it || f.path.startsWith("$it/") }) null else f
             } catch (e: Exception) {
@@ -762,6 +879,31 @@ if(s){window.scrollTo(s.x,s.y);window.__tpmPip=null}})()"""
                 ?.let { android.util.Base64.encodeToString(it.readBytes(), android.util.Base64.NO_WRAP) }
         } catch (e: Exception) {
             null
+        }
+
+        /** Simpan file buatan halaman (base64) ke Download/Task Process Manager/Files lewat karantina. Butuh izin Download. */
+        @JavascriptInterface
+        fun saveFile(name: String, base64: String): Boolean {
+            if (!trusted) return false
+            if (PermStore.get(code, PermStore.DOWNLOAD) == null) { askType(PermStore.DOWNLOAD); return false }
+            if (base64.length > 28_000_000) return false
+            val ok = try {
+                Downloader.saveLocal(applicationContext, code, name, android.util.Base64.decode(base64, android.util.Base64.DEFAULT))
+            } catch (e: Exception) {
+                false
+            }
+            runOnUiThread {
+                if (ok) android.widget.Toast.makeText(this@MiniAppActivity, getString(R.string.dl_saved, Downloader.cleanName(name)), android.widget.Toast.LENGTH_SHORT).show()
+                else toastRes(R.string.dl_blocked_other)
+            }
+            return ok
+        }
+
+        /** Mulai unduhan dari alamat https situs yang diizinkan (antre, segmen paralel, karantina). */
+        @JavascriptInterface
+        fun download(url: String, name: String) {
+            if (!trusted) return
+            runOnUiThread { onDownload(url, null, null, null, name.ifEmpty { null }) }
         }
 
         // ---- Koneksi Aplikasi (APC): hanya data, dijaga kebijakan; tanpa Shizuku/ADB ----
@@ -855,6 +997,6 @@ if(s){window.scrollTo(s.x,s.y);window.__tpmPip=null}})()"""
     }
 
     companion object {
-        private const val LOCAL = "miniapp.local"
+        private const val DL_BLOB_MAX = 20L * 1024 * 1024
     }
 }

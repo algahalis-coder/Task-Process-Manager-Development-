@@ -70,6 +70,7 @@ class MiniOptions(private val act: Activity, private val code: String, private v
     interface Actions {
         fun pip()
         fun reload()
+        fun clearWebCache()
         fun openTpm()
         fun bgChanged(on: Boolean)
         fun keepOnChanged()
@@ -211,7 +212,10 @@ class MiniOptions(private val act: Activity, private val code: String, private v
         show(
             AlertDialog.Builder(act).setTitle(R.string.opt_cache)
                 .setMessage(act.getString(R.string.mini_cache, size))
-                .setPositiveButton(R.string.mini_cache_clear) { _, _ -> MiniApps.clearCache(code) }
+                .setPositiveButton(R.string.mini_cache_clear) { _, _ ->
+                    MiniApps.clearCache(code)
+                    actions.clearWebCache()
+                }
                 .setNegativeButton(R.string.close, null),
         )
     }
@@ -231,6 +235,7 @@ class MiniOptions(private val act: Activity, private val code: String, private v
             val name = when (t) {
                 PermStore.INTERNET -> act.getString(R.string.mini_perm_internet, granted.getValue(t))
                 PermStore.STORAGE -> act.getString(R.string.mini_perm_storage)
+                PermStore.DOWNLOAD -> act.getString(R.string.mini_perm_download)
                 else -> act.getString(R.string.mini_perm_media)
             }
             act.getString(R.string.opt_perm_item, name) as CharSequence

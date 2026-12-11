@@ -339,6 +339,28 @@ object MiniApps {
 
     fun resourceDir(code: String) = File(dataDir(code), "Resource")
 
+    /** KodeUnik alamat lokal (10 karakter acak, tetap seumur aplikasi); dibuat saat pertama dibutuhkan. */
+    @Synchronized
+    fun addr(code: String): String {
+        val cur = prefStr(code, "addr", "")
+        if (cur.matches(Regex("[a-z0-9]{10}"))) return cur
+        val r = java.security.SecureRandom()
+        val chars = "abcdefghijklmnopqrstuvwxyz0123456789"
+        val n = (1..10).map { chars[r.nextInt(chars.length)] }.joinToString("")
+        setPrefStr(code, "addr", n)
+        return n
+    }
+
+    /** Cache HTTP WebView ada di proses :mini; TPM menitipkan penanda, dihapus saat Mini Aplikasi dibuka. */
+    fun requestWebCacheClear(ctx: Context) {
+        try { File(ctx.filesDir, "webcache.flag").writeText("1") } catch (e: Exception) { /* abaikan */ }
+    }
+
+    fun takeWebCacheFlag(ctx: Context): Boolean {
+        val f = File(ctx.filesDir, "webcache.flag")
+        return if (f.exists()) { f.delete(); true } else false
+    }
+
     fun ensureResourceDirs(code: String) {
         for (d in listOf("Asset", "Style", "Script", "Events")) AppFolders.ensure(File(resourceDir(code), d))
     }
