@@ -73,12 +73,15 @@ object PermStore {
         false
     }
 
-    fun readRaw(name: String): JSONObject? = try {
-        val f = File(dir, name)
-        if (!AppFolders.hasAccess() || !f.isFile || f.length() > 65536) null
-        else JSONObject(String(open(name, f.readBytes()) ?: return null))
-    } catch (e: Exception) {
-        null
+    fun readRaw(name: String): JSONObject? {
+        return try {
+            val f = File(dir, name)
+            if (!AppFolders.hasAccess() || !f.isFile || f.length() > 65536) return null
+            val plain = open(name, f.readBytes()) ?: return null
+            JSONObject(String(plain))
+        } catch (e: Exception) {
+            null
+        }
     }
 
     /** Nilai izin (untuk Internet: nama situs), atau null bila tidak ada / tidak sah. */
