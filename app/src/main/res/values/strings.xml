@@ -172,6 +172,7 @@
     <string name="opt_rename">Rename…</string>
     <string name="opt_pip_unsupported">Picture in Picture is not available on this phone.</string>
     <string name="opt_play_pause">Play/Pause</string>
+    <string name="opt_pip_no_video">No video is playing. Start a video first.</string>
     <string name="mini_allow">Allow</string>
     <string name="mini_deny">Deny</string>
     <string name="mini_perm_internet_q">Allow \"%1$s\" to access the site %2$s? Only this site, over HTTPS.</string>

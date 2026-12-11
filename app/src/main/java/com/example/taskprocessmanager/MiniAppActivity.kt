@@ -48,6 +48,9 @@ class MiniAppActivity : ComponentActivity() {
     private var bg = false
     private var pipAuto = true
     private var hasMedia = false
+    private var hasVideo = false
+    private var videoW = 16
+    private var videoH = 9
     private var gear: GearButton? = null
     private var options: MiniOptions? = null
     private var pipReceiver: BroadcastReceiver? = null
@@ -123,8 +126,10 @@ class MiniAppActivity : ComponentActivity() {
     }
 
     private fun pipParams(): PictureInPictureParams {
-        val b = PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9))
-        if (android.os.Build.VERSION.SDK_INT >= 31) b.setAutoEnterEnabled(pipAuto)
+        val ratio = videoW.toDouble() / videoH.toDouble()
+        val r = if (ratio in 0.45..2.35) Rational(videoW, videoH) else Rational(16, 9)
+        val b = PictureInPictureParams.Builder().setAspectRatio(r)
+        if (android.os.Build.VERSION.SDK_INT >= 31) b.setAutoEnterEnabled(pipAuto && hasVideo)
         if (hasMedia) b.setActions(listOf(playPauseAction()))
         return b.build()
     }
@@ -138,6 +143,10 @@ class MiniAppActivity : ComponentActivity() {
     }
 
     private fun enterPip(showError: Boolean) {
+        if (!hasVideo && customView == null) {
+            if (showError) android.widget.Toast.makeText(this, R.string.opt_pip_no_video, android.widget.Toast.LENGTH_LONG).show()
+            return
+        }
         val ok = try {
             enterPictureInPictureMode(pipParams())
         } catch (e: Exception) {
@@ -148,21 +157,57 @@ class MiniAppActivity : ComponentActivity() {
 
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        if (pipAuto && android.os.Build.VERSION.SDK_INT < 31 && !isInPictureInPictureMode) enterPip(false)
+        if (pipAuto && hasVideo && android.os.Build.VERSION.SDK_INT < 31 && !isInPictureInPictureMode) enterPip(false)
     }
 
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         gear?.visibility = if (isInPictureInPictureMode || customView != null) View.GONE else View.VISIBLE
         if (isInPictureInPictureMode) options?.dismiss()
+        TechLog.write("Aplikasi mini $code: PiP=${isInPictureInPictureMode} video=$hasVideo")
+        if (customView == null) web?.evaluateJavascript(if (isInPictureInPictureMode) PIP_ON_JS else PIP_OFF_JS, null)
+        watchHandler.removeCallbacks(watch)
+        if (isInPictureInPictureMode) {
+            watchTicks = 0
+            watchHandler.postDelayed(watch, 3000)
+        }
     }
+
+    private val PIP_ON_JS = """(function(){if(window.__tpmPip)return;var vs=document.querySelectorAll('video'),v=null;
+for(var i=0;i<vs.length;i++){if(!vs[i].paused&&!vs[i].ended&&vs[i].videoWidth>0){v=vs[i];break}}
+if(!v)return;var list=[];function sv(e){list.push({e:e,s:e.getAttribute('style')})}
+var el=v;while(el&&el!==document.documentElement){sv(el);var p=el.parentElement;
+if(p){for(var c=p.firstElementChild;c;c=c.nextElementSibling){if(c!==el&&c.tagName!=='SCRIPT'&&c.tagName!=='STYLE'&&c.tagName!=='LINK'){sv(c);c.style.setProperty('display','none','important')}}}
+var st=el.style;var f=function(k,x){st.setProperty(k,x,'important')};
+f('position','fixed');f('top','0');f('left','0');f('right','0');f('bottom','0');f('width','100vw');f('height','100vh');
+f('max-width','none');f('max-height','none');f('margin','0');f('padding','0');f('transform','none');f('background','#000');f('z-index','2147483647');f('overflow','hidden');
+if(el===v){f('object-fit','contain')}
+el=p}
+window.__tpmPip={list:list,x:window.scrollX,y:window.scrollY}})()"""
+
+    private val PIP_OFF_JS = """(function(){var s=window.__tpmPip;if(!s)return;
+for(var i=s.list.length-1;i>=0;i--){var o=s.list[i];if(o.s===null)o.e.removeAttribute('style');else o.e.setAttribute('style',o.s)}
+window.scrollTo(s.x,s.y);window.__tpmPip=null})()"""
 
     private val mediaPoll = object : Runnable {
         override fun run() {
-            web?.evaluateJavascript("!!document.querySelector('video,audio')") { r ->
-                val m = r == "true"
-                if (m != hasMedia) {
+            web?.evaluateJavascript(
+                "(function(){var vs=document.querySelectorAll('video'),pv=null;" +
+                    "for(var i=0;i<vs.length;i++){if(!vs[i].paused&&!vs[i].ended&&vs[i].videoWidth>0){pv=vs[i];break}}" +
+                    "return (document.querySelector('video,audio')?1:0)+','+(pv?1:0)+','+(pv?pv.videoWidth:0)+','+(pv?pv.videoHeight:0)})()",
+            ) { r ->
+                val a = r?.trim('"')?.split(",") ?: return@evaluateJavascript
+                if (a.size < 4) return@evaluateJavascript
+                val m = a[0] == "1"
+                val v = a[1] == "1"
+                val w = a[2].toIntOrNull() ?: 16
+                val h = a[3].toIntOrNull() ?: 9
+                // saat PiP sedang berjalan, video sudah dibuat memenuhi halaman; jangan ubah ukuran lagi
+                if (isInPictureInPictureMode) return@evaluateJavascript
+                if (m != hasMedia || v != hasVideo || (v && (w != videoW || h != videoH))) {
                     hasMedia = m
+                    hasVideo = v
+                    if (v && w > 0 && h > 0) { videoW = w; videoH = h }
                     updatePip()
                 }
             }

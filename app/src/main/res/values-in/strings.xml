@@ -172,6 +172,7 @@
     <string name="opt_rename">Ubah nama…</string>
     <string name="opt_pip_unsupported">Gambar Dalam Gambar tidak tersedia di HP ini.</string>
     <string name="opt_play_pause">Putar/Jeda</string>
+    <string name="opt_pip_no_video">Tidak ada video yang sedang diputar. Putar video dulu.</string>
     <string name="mini_allow">Izinkan</string>
     <string name="mini_deny">Tolak</string>
     <string name="mini_perm_internet_q">Izinkan \"%1$s\" mengakses situs %2$s? Hanya situs ini, lewat HTTPS.</string>
