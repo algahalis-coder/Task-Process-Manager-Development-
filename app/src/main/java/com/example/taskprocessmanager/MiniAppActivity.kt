@@ -160,34 +160,73 @@ class MiniAppActivity : ComponentActivity() {
         if (pipAuto && hasVideo && android.os.Build.VERSION.SDK_INT < 31 && !isInPictureInPictureMode) enterPip(false)
     }
 
+    private var lastScale = 0f
+    private var pipChangeAt = 0L
+    private var lastVis = ""
+    private var lastPaused = ""
+
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        pipChangeAt = android.os.SystemClock.uptimeMillis()
         gear?.visibility = if (isInPictureInPictureMode || customView != null) View.GONE else View.VISIBLE
         if (isInPictureInPictureMode) options?.dismiss()
-        TechLog.write("Aplikasi mini $code: PiP=${isInPictureInPictureMode} video=$hasVideo")
+        val sc = scaleNow()
+        TechLog.write("Aplikasi mini $code: PiP=$isInPictureInPictureMode video=$hasVideo skala=$sc semula=$lastScale")
+        MiniEvents.major(code, "PiP ${if (isInPictureInPictureMode) "masuk" else "keluar"}: video=$hasVideo skala=$sc semula=$lastScale lebar=${web?.width} tinggi=${web?.height}")
         if (customView == null) web?.evaluateJavascript(if (isInPictureInPictureMode) PIP_ON_JS else PIP_OFF_JS, null)
         watchHandler.removeCallbacks(watch)
         if (isInPictureInPictureMode) {
             watchTicks = 0
             watchHandler.postDelayed(watch, 3000)
+        } else {
+            // WebView bisa tertinggal pada skala jendela kecil; kembalikan ke skala semula
+            watchHandler.postDelayed({ fixScale("setelah 0,5 dtk") }, 500)
+            watchHandler.postDelayed({ fixScale("setelah 1,5 dtk") }, 1500)
         }
     }
 
+    @Suppress("DEPRECATION")
+    private fun scaleNow(): Float = web?.scale ?: 0f
+
+    private fun fixScale(tag: String) {
+        val w = web ?: return
+        if (isInPictureInPictureMode) return
+        val cur = scaleNow()
+        val want = lastScale
+        MiniEvents.major(code, "PiP $tag: skala=$cur semula=$want lebar=${w.width}")
+        if (want > 0f && cur > 0f && Math.abs(cur - want) / want > 0.05f) {
+            try {
+                w.zoomBy((want / cur).coerceIn(0.01f, 100f))
+                MiniEvents.major(code, "PiP: skala dikembalikan ${cur} -> ${want}")
+            } catch (e: Exception) {
+                MiniEvents.major(code, "PiP: gagal mengembalikan skala: ${e.message}")
+            }
+        }
+        w.evaluateJavascript("window.dispatchEvent(new Event('resize'))", null)
+    }
+
+    // Gaya PiP lewat satu <style> khusus dan kelas sementara; dibersihkan seluruhnya saat PiP selesai.
     private val PIP_ON_JS = """(function(){if(window.__tpmPip)return;var vs=document.querySelectorAll('video'),v=null;
 for(var i=0;i<vs.length;i++){if(!vs[i].paused&&!vs[i].ended&&vs[i].videoWidth>0){v=vs[i];break}}
-if(!v)return;var list=[];function sv(e){list.push({e:e,s:e.getAttribute('style')})}
-var el=v;while(el&&el!==document.documentElement){sv(el);var p=el.parentElement;
-if(p){for(var c=p.firstElementChild;c;c=c.nextElementSibling){if(c!==el&&c.tagName!=='SCRIPT'&&c.tagName!=='STYLE'&&c.tagName!=='LINK'){sv(c);c.style.setProperty('display','none','important')}}}
-var st=el.style;var f=function(k,x){st.setProperty(k,x,'important')};
-f('position','fixed');f('top','0');f('left','0');f('right','0');f('bottom','0');f('width','100vw');f('height','100vh');
-f('max-width','none');f('max-height','none');f('margin','0');f('padding','0');f('transform','none');f('background','#000');f('z-index','2147483647');f('overflow','hidden');
-if(el===v){f('object-fit','contain')}
-el=p}
-window.__tpmPip={list:list,x:window.scrollX,y:window.scrollY}})()"""
+if(!v)return;
+var st=document.createElement('style');st.id='__tpm_pip_style';
+st.textContent='html.__tpm_pip,html.__tpm_pip body{overflow:hidden!important;background:#000!important}'+
+'.__tpm_pip_hide{display:none!important}'+
+'.__tpm_pip_full{position:fixed!important;top:0!important;left:0!important;right:0!important;bottom:0!important;width:100vw!important;height:100vh!important;max-width:none!important;max-height:none!important;margin:0!important;padding:0!important;transform:none!important;background:#000!important;z-index:2147483647!important;overflow:hidden!important}'+
+'video.__tpm_pip_full{object-fit:contain!important}';
+(document.head||document.documentElement).appendChild(st);
+var el=v;while(el&&el!==document.documentElement){var p=el.parentElement;
+if(p){for(var c=p.firstElementChild;c;c=c.nextElementSibling){if(c!==el&&c.tagName!=='SCRIPT'&&c.tagName!=='STYLE'&&c.tagName!=='LINK'){c.classList.add('__tpm_pip_hide')}}}
+el.classList.add('__tpm_pip_full');el=p}
+document.documentElement.classList.add('__tpm_pip');
+window.__tpmPip={x:window.scrollX,y:window.scrollY}})()"""
 
-    private val PIP_OFF_JS = """(function(){var s=window.__tpmPip;if(!s)return;
-for(var i=s.list.length-1;i>=0;i--){var o=s.list[i];if(o.s===null)o.e.removeAttribute('style');else o.e.setAttribute('style',o.s)}
-window.scrollTo(s.x,s.y);window.__tpmPip=null})()"""
+    private val PIP_OFF_JS = """(function(){var s=window.__tpmPip;
+var st=document.getElementById('__tpm_pip_style');if(st)st.remove();
+var a=document.querySelectorAll('.__tpm_pip_full,.__tpm_pip_hide');
+for(var i=0;i<a.length;i++){a[i].classList.remove('__tpm_pip_full');a[i].classList.remove('__tpm_pip_hide')}
+document.documentElement.classList.remove('__tpm_pip');
+if(s){window.scrollTo(s.x,s.y);window.__tpmPip=null}})()"""
 
     private var inboxStamp = 0L
 
@@ -198,6 +237,7 @@ window.scrollTo(s.x,s.y);window.__tpmPip=null})()"""
         if (stamp == inboxStamp) return
         inboxStamp = stamp
         val arr = Apc.inboxList(applicationContext, code)
+        if (arr != "[]") MiniEvents.minor(code, "Kiriman baru diserahkan ke halaman")
         if (arr != "[]") web?.evaluateJavascript("window.dispatchEvent(new CustomEvent('tpmreceive',{detail:$arr}))", null)
     }
 
@@ -207,7 +247,8 @@ window.scrollTo(s.x,s.y);window.__tpmPip=null})()"""
             web?.evaluateJavascript(
                 "(function(){var vs=document.querySelectorAll('video'),pv=null;" +
                     "for(var i=0;i<vs.length;i++){if(!vs[i].paused&&!vs[i].ended&&vs[i].videoWidth>0){pv=vs[i];break}}" +
-                    "return (document.querySelector('video,audio')?1:0)+','+(pv?1:0)+','+(pv?pv.videoWidth:0)+','+(pv?pv.videoHeight:0)})()",
+                    "var md=document.querySelector('video,audio');" +
+                    "return (md?1:0)+','+(pv?1:0)+','+(pv?pv.videoWidth:0)+','+(pv?pv.videoHeight:0)+','+document.visibilityState+','+(md?(md.paused?'jeda':'main'):'-')+','+window.innerWidth})()",
             ) { r ->
                 val a = r?.trim('"')?.split(",") ?: return@evaluateJavascript
                 if (a.size < 4) return@evaluateJavascript
@@ -215,8 +256,17 @@ window.scrollTo(s.x,s.y);window.__tpmPip=null})()"""
                 val v = a[1] == "1"
                 val w = a[2].toIntOrNull() ?: 16
                 val h = a[3].toIntOrNull() ?: 9
+                if (a.size >= 7) {
+                    if (a[4] != lastVis) { MiniEvents.minor(code, "Halaman ${a[4]}"); lastVis = a[4] }
+                    if (a[5] != lastPaused) { MiniEvents.minor(code, "Media ${a[5]} (lebar halaman ${a[6]})"); lastPaused = a[5] }
+                }
                 // saat PiP sedang berjalan, video sudah dibuat memenuhi halaman; jangan ubah ukuran lagi
                 if (isInPictureInPictureMode) return@evaluateJavascript
+                // catat skala normal; jangan dalam 4 dtk setelah PiP berganti (skala belum stabil)
+                if (android.os.SystemClock.uptimeMillis() - pipChangeAt > 4000) {
+                    val sc = scaleNow()
+                    if (sc > 0f) lastScale = sc
+                }
                 if (m != hasMedia || v != hasVideo || (v && (w != videoW || h != videoH))) {
                     hasMedia = m
                     hasVideo = v
@@ -230,6 +280,7 @@ window.scrollTo(s.x,s.y);window.__tpmPip=null})()"""
 
     private fun togglePlayback() {
         val w = web ?: return
+        MiniEvents.minor(code, "Putar/Jeda dari jendela PiP")
         w.settings.mediaPlaybackRequiresUserGesture = false
         w.evaluateJavascript("(function(){var m=document.querySelector('video,audio');if(m){if(m.paused)m.play();else m.pause()}})()", null)
         watchHandler.postDelayed({ web?.settings?.mediaPlaybackRequiresUserGesture = true }, 1500)
@@ -279,6 +330,7 @@ window.scrollTo(s.x,s.y);window.__tpmPip=null})()"""
         }
         appName = app.name
         bg = MiniApps.isBackground(code)
+        MiniEvents.major(code, "Dibuka (bg=$bg)")
         try {
             setTaskDescription(ActivityManager.TaskDescription(app.name, MiniApps.icon(this, code)))
         } catch (e: Throwable) {
@@ -558,7 +610,10 @@ window.scrollTo(s.x,s.y);window.__tpmPip=null})()"""
             web?.evaluateJavascript(
                 "(function(){var m=document.querySelector('video,audio');" +
                     "return document.visibilityState+'|'+(m?('paused='+m.paused+',t='+Math.floor(m.currentTime)+',ended='+m.ended):'tanpa-media')})()",
-            ) { r -> TechLog.write("Aplikasi mini $code: halaman=$r") }
+            ) { r ->
+                TechLog.write("Aplikasi mini $code: halaman=$r")
+                MiniEvents.minor(code, "Keadaan halaman: $r")
+            }
             watchTicks++
             if (watchTicks <= 36) watchHandler.postDelayed(this, 10_000)
         }
@@ -600,6 +655,7 @@ window.scrollTo(s.x,s.y);window.__tpmPip=null})()"""
         options?.dismiss()
         try { pipReceiver?.let { unregisterReceiver(it) } } catch (e: Exception) { }
         if (bg && code.isNotEmpty()) TechLog.write("Aplikasi mini $code ditutup (isFinishing=$isFinishing)")
+        MiniEvents.major(code, "Ditutup (isFinishing=$isFinishing)")
         if (bg && isFinishing && code.isNotEmpty()) MiniBg.stop(this, code)
         web?.destroy()
         web = null

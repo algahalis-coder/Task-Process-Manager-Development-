@@ -209,6 +209,15 @@
     <string name="apc_pick_target">Send to which Mini App?</string>
     <string name="apc_rejected">Rejected: too large or the inbox is full.</string>
     <string name="apc_sent">Sent to %1$s</string>
+    <string name="ev_title">Events</string>
+    <string name="ev_open">Open</string>
+    <string name="ev_all">All</string>
+    <string name="ev_major">Major</string>
+    <string name="ev_minor">Minor</string>
+    <string name="ev_copy">Copy</string>
+    <string name="ev_share">Share</string>
+    <string name="ev_copied">Copied.</string>
+    <string name="ev_empty">No events yet.</string>
     <string name="mini_allow">Allow</string>
     <string name="mini_deny">Deny</string>
     <string name="mini_perm_internet_q">Allow \"%1$s\" to access the site %2$s? Only this site, over HTTPS.</string>

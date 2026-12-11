@@ -93,7 +93,9 @@ object MiniCache {
 
     @Synchronized
     private fun trim(code: String) {
-        val files = MiniApps.resourceDir(code).walkTopDown().filter { it.isFile }.toList()
+        val files = listOf("Asset", "Style", "Script").flatMap { d ->
+            File(MiniApps.resourceDir(code), d).walkTopDown().filter { it.isFile }.toList()
+        }
         var total = files.sumOf { it.length() }
         if (total <= CAP) return
         for (f in files.filter { !it.name.endsWith(".mime") }.sortedBy { it.lastModified() }) {

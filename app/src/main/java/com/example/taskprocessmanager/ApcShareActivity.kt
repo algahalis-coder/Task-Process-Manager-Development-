@@ -43,6 +43,7 @@ class ApcShareActivity : Activity() {
         when {
             from == null || eligible.isEmpty() || (shortcut != null && target == null) -> {
                 TechLog.write("APC: kiriman $type dari ${from ?: "tidak dikenal"} diblokir")
+                shortcut?.let { MiniEvents.major(it, "APC: kiriman $type dari ${from ?: "tidak dikenal"} diblokir") }
                 Toast.makeText(this, R.string.apc_blocked, Toast.LENGTH_LONG).show()
                 finish()
             }

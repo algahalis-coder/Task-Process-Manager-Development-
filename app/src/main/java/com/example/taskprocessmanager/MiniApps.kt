@@ -340,11 +340,14 @@ object MiniApps {
     fun resourceDir(code: String) = File(dataDir(code), "Resource")
 
     fun ensureResourceDirs(code: String) {
-        for (d in listOf("Asset", "Style", "Script")) AppFolders.ensure(File(resourceDir(code), d))
+        for (d in listOf("Asset", "Style", "Script", "Events")) AppFolders.ensure(File(resourceDir(code), d))
     }
 
+    /** Ukuran cache saja (Asset, Style, Script); folder Events tidak dihitung dan tidak ikut terhapus. */
     fun cacheSize(code: String): Long = try {
-        resourceDir(code).walkTopDown().filter { it.isFile }.sumOf { it.length() }
+        listOf("Asset", "Style", "Script").sumOf { d ->
+            File(resourceDir(code), d).walkTopDown().filter { it.isFile }.sumOf { it.length() }
+        }
     } catch (e: Exception) {
         0L
     }

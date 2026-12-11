@@ -242,12 +242,19 @@ object LogRetention {
                     if (f.renameTo(t)) t.setLastModified(now)
                 }
             }
+            MiniEvents.retention(now)
             // 2. Berkas di TMP: 14 hari dihapus, 7 hari ganti ekstensi jadi .tmp.
+            //    Kejadian (events-*): Besar dihapus setelah 14 hari di TMP, Kecil setelah 7 hari; ekstensinya tidak diganti.
             AppFolders.tmp.listFiles()?.forEach { f ->
                 if (!f.isFile) return@forEach
                 val age = now - f.lastModified()
-                val known = f.name.endsWith(".txt") || f.name.endsWith(".log") || f.name.endsWith(".tmp")
+                val isEv = f.name.startsWith("events-") && (f.name.endsWith(MiniEvents.MAJOR) || f.name.endsWith(MiniEvents.MINOR))
+                val known = isEv || f.name.endsWith(".txt") || f.name.endsWith(".log") || f.name.endsWith(".tmp")
                 if (!known) return@forEach
+                if (isEv) {
+                    if (age >= (if (f.name.endsWith(MiniEvents.MINOR)) RENAME_AFTER else DELETE_AFTER)) f.delete()
+                    return@forEach
+                }
                 if (age >= DELETE_AFTER) {
                     f.delete()
                 } else if (age >= RENAME_AFTER && !f.name.endsWith(".tmp")) {
@@ -282,6 +289,13 @@ object LogRetention {
                 val dest: File
                 val name: String
                 when {
+                    f.name.startsWith("events-") -> {
+                        val p = f.name.removePrefix("events-")
+                        val c = p.substringBefore('-')
+                        if (MiniApps.get(c) == null) return@forEach
+                        dest = MiniEvents.dir(c)
+                        name = p.substringAfter('-')
+                    }
                     f.name.startsWith("log-") -> { dest = AppFolders.log; name = "$stem.txt" }
                     f.name.startsWith("tech") -> { dest = AppFolders.logs; name = "$stem.log" }
                     else -> return@forEach

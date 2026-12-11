@@ -64,6 +64,22 @@ object PermStore {
         return c.doFinal(data, 16, data.size - 16)
     }
 
+    /** Satu baris terenkripsi (base64) untuk berkas kejadian; AAD = nama berkas. */
+    fun sealB64(aad: String, text: String): String? = try {
+        android.util.Base64.encodeToString(seal(aad, text.toByteArray()), android.util.Base64.NO_WRAP)
+    } catch (e: Exception) {
+        null
+    }
+
+    fun openB64(aad: String, line: String): String? {
+        return try {
+            val plain = open(aad, android.util.Base64.decode(line.trim(), android.util.Base64.NO_WRAP)) ?: return null
+            String(plain)
+        } catch (e: Exception) {
+            null
+        }
+    }
+
     /** Tulis / baca berkas .piv bebas (dipakai Kebijakan Koneksi Aplikasi). Terenkripsi sama seperti izin. */
     fun writeRaw(name: String, json: JSONObject): Boolean = try {
         if (!AppFolders.ensure(dir)) false
@@ -104,7 +120,10 @@ object PermStore {
             val name = fileName(code, type)
             val j = JSONObject().put("code", code).put("type", type).put("value", value)
             File(dir, name).writeBytes(seal(name, j.toString().toByteArray()))
-            if (value.isNotEmpty()) TechLog.write("Izin $type diberikan ke aplikasi mini $code")
+            if (value.isNotEmpty()) {
+                TechLog.write("Izin $type diberikan ke aplikasi mini $code")
+                MiniEvents.major(code, "Izin $type diberikan")
+            }
             true
         } catch (e: Exception) {
             TechLog.write("Gagal menyimpan izin: ${e.message}")
@@ -116,6 +135,7 @@ object PermStore {
     fun revoke(code: String, type: String) {
         grant(code, type, "")
         TechLog.write("Izin $type dicabut dari aplikasi mini $code")
+        MiniEvents.major(code, "Izin $type dicabut")
     }
 
     private fun valid(code: String, type: String): Boolean {

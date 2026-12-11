@@ -154,6 +154,7 @@ object MiniBg {
         val s = claim(code)
         if (s < 0) return
         try {
+            MiniEvents.major(code, "Latar belakang menyala (slot ${s + 1})")
             ctx.startForegroundService(Intent(ctx, classes[s]).putExtra("code", code))
         } catch (e: Exception) {
             TechLog.write("Gagal memulai service latar belakang: ${e.message}")
@@ -163,6 +164,7 @@ object MiniBg {
     fun stop(ctx: Context, code: String) {
         val i = slotOf(code)
         if (i >= 0) {
+            MiniEvents.major(code, "Latar belakang dimatikan")
             ctx.stopService(Intent(ctx, classes[i]))
             release(code)
         }

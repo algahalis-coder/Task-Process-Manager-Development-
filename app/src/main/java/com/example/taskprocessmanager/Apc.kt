@@ -84,10 +84,14 @@ object Apc {
 
     fun addConn(code: String, c: Conn): Boolean {
         val list = conns(code).filter { it.pkg != c.pkg } + c
+        MiniEvents.major(code, "APC: koneksi ke ${c.pkg} disimpan (${c.dir}, ${c.types.joinToString(",")})")
         return write(code, list)
     }
 
-    fun removeConn(code: String, pkg: String): Boolean = write(code, conns(code).filter { it.pkg != pkg })
+    fun removeConn(code: String, pkg: String): Boolean {
+        MiniEvents.major(code, "APC: koneksi ke $pkg dicabut")
+        return write(code, conns(code).filter { it.pkg != pkg })
+    }
 
     fun files(code: String): List<File> = File(PermStore.dir, policyName(code)).takeIf { it.isFile }?.let { listOf(it) } ?: emptyList()
 
@@ -156,9 +160,11 @@ object Apc {
         if (!ok) {
             val f = st.optInt("fails") + 1
             st.put("fails", f)
+            MiniEvents.minor(miniCode, "APC: TaskCode salah ($f)")
             if (f >= 3) {
                 st.put("lock", now + LOCK_MS).put("fails", 0).put("code", "")
                 TechLog.write("APC: 3 kali salah, dikunci 10 menit")
+                MiniEvents.major(miniCode, "APC: 3 kali salah, dikunci 10 menit")
             }
             writeState(ctx, st)
             return if (f >= 3) Redeem.LOCKED else Redeem.WRONG
@@ -168,6 +174,7 @@ object Apc {
         addReq(ctx, id, miniCode, now)
         notifyRequest(ctx, id, miniCode)
         TechLog.write("APC: TaskCode dipakai aplikasi mini $miniCode, menunggu persetujuan di TPM")
+        MiniEvents.major(miniCode, "APC: TaskCode dipakai, menunggu persetujuan di TPM")
         return Redeem.OK
     }
 
@@ -290,6 +297,7 @@ object Apc {
                 j.put("text", (text ?: "").take(MAX_TEXT))
             }
             File(dir, "$id.json").writeText(j.toString())
+            MiniEvents.major(code, "APC: kiriman $type dari $from diterima")
             id
         } catch (e: Exception) {
             TechLog.write("APC: gagal menyimpan kiriman: ${e.message}")

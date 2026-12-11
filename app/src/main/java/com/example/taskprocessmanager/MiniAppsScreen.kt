@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -52,6 +53,7 @@ fun MiniAppsScreen() {
     var deleting by remember { mutableStateOf<MiniApp?>(null) }
     var permFor by remember { mutableStateOf<MiniApp?>(null) }
     var taskCode by remember { mutableStateOf<Pair<String, Long>?>(null) }
+    var eventsFor by remember { mutableStateOf<MiniApp?>(null) }
     val notifLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
     ) { taskCode = Apc.newCode(ctx) }
@@ -168,6 +170,7 @@ fun MiniAppsScreen() {
         val cacheBytes = list?.firstOrNull { it.app.code == app.code }?.cache ?: 0L
         PermDialog(
             app, cur, cacheBytes,
+            onEvents = { eventsFor = app },
             conns = list?.firstOrNull { it.app.code == app.code }?.conns ?: emptyList(),
             onRevokeConn = { Apc.removeConn(app.code, it); Thread { MiniApps.syncShortcuts(ctx) }.start(); refresh++ },
             onRevoke = { PermStore.revoke(app.code, it); refresh++ },
@@ -182,6 +185,7 @@ fun MiniAppsScreen() {
             onClose = { permFor = null },
         )
     }
+    eventsFor?.let { app -> EventsDialog(app) { eventsFor = null } }
     deleting?.let { app ->
         AlertDialog(
             onDismissRequest = { deleting = null },
@@ -206,6 +210,7 @@ private fun PermDialog(
     cacheBytes: Long,
     conns: List<Apc.Conn>,
     onRevokeConn: (String) -> Unit,
+    onEvents: () -> Unit,
     bg: Boolean,
     onBg: (Boolean) -> Unit,
     onRevoke: (String) -> Unit,
@@ -264,6 +269,10 @@ private fun PermDialog(
                     androidx.compose.material3.Switch(checked = bg, onCheckedChange = onBg)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
+                    Text(stringResource(R.string.ev_title), modifier = Modifier.weight(1f))
+                    TextButton(onClick = onEvents) { Text(stringResource(R.string.ev_open)) }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
                     Text(stringResource(R.string.mini_pin), modifier = Modifier.weight(1f))
                     TextButton(onClick = onPin) { Text(stringResource(R.string.mini_pin_add)) }
                 }
@@ -277,5 +286,57 @@ private fun PermDialog(
             }
         },
         confirmButton = { TextButton(onClick = onClose) { Text(stringResource(R.string.close)) } },
+    )
+}
+
+/** Kejadian Mini Aplikasi (terdekripsi): Semua / Besar / Kecil, dengan Salin dan Bagikan. */
+@Composable
+private fun EventsDialog(app: MiniApp, onClose: () -> Unit) {
+    val ctx = LocalContext.current
+    var filter by remember { mutableIntStateOf(0) }
+    val all by produceState<List<MiniEvents.Ev>?>(null) { value = withContext(Dispatchers.IO) { MiniEvents.read(app.code) } }
+    val list = all?.filter { filter == 0 || (filter == 1) == it.major }
+    fun textOf(): String = list.orEmpty().joinToString("\n") { "${it.day} ${it.time} [${if (it.major) "B" else "K"}] ${it.msg}" }
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(stringResource(R.string.ev_title) + " – " + app.name) },
+        text = {
+            Column {
+                Row {
+                    TextButton(onClick = { filter = 0 }) { Text(stringResource(R.string.ev_all) + if (filter == 0) " •" else "") }
+                    TextButton(onClick = { filter = 1 }) { Text(stringResource(R.string.ev_major) + if (filter == 1) " •" else "") }
+                    TextButton(onClick = { filter = 2 }) { Text(stringResource(R.string.ev_minor) + if (filter == 2) " •" else "") }
+                }
+                when {
+                    list == null -> Text(stringResource(R.string.loading_data))
+                    list.isEmpty() -> Text(stringResource(R.string.ev_empty))
+                    else -> LazyColumn(Modifier.fillMaxWidth().heightIn(max = 320.dp)) {
+                        items(list.take(300)) { e ->
+                            Text(
+                                "${e.day} ${e.time} [${if (e.major) "B" else "K"}] ${e.msg}",
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.padding(vertical = 2.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Row {
+                TextButton(onClick = {
+                    val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText("kejadian", textOf()))
+                    Toast.makeText(ctx, ctx.getString(R.string.ev_copied), Toast.LENGTH_SHORT).show()
+                }) { Text(stringResource(R.string.ev_copy)) }
+                TextButton(onClick = {
+                    val i = android.content.Intent(android.content.Intent.ACTION_SEND)
+                        .setType("text/plain")
+                        .putExtra(android.content.Intent.EXTRA_TEXT, textOf().take(100_000))
+                    ctx.startActivity(android.content.Intent.createChooser(i, null).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                }) { Text(stringResource(R.string.ev_share)) }
+            }
+        },
+        dismissButton = { TextButton(onClick = onClose) { Text(stringResource(R.string.close)) } },
     )
 }

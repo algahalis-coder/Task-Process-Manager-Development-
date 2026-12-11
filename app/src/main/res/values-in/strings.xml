@@ -209,6 +209,15 @@
     <string name="apc_pick_target">Kirim ke Mini Aplikasi mana?</string>
     <string name="apc_rejected">Ditolak: terlalu besar atau kotak masuk penuh.</string>
     <string name="apc_sent">Dikirim ke %1$s</string>
+    <string name="ev_title">Kejadian</string>
+    <string name="ev_open">Buka</string>
+    <string name="ev_all">Semua</string>
+    <string name="ev_major">Besar</string>
+    <string name="ev_minor">Kecil</string>
+    <string name="ev_copy">Salin</string>
+    <string name="ev_share">Bagikan</string>
+    <string name="ev_copied">Tersalin.</string>
+    <string name="ev_empty">Belum ada kejadian.</string>
     <string name="mini_allow">Izinkan</string>
     <string name="mini_deny">Tolak</string>
     <string name="mini_perm_internet_q">Izinkan \"%1$s\" mengakses situs %2$s? Hanya situs ini, lewat HTTPS.</string>
