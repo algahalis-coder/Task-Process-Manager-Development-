@@ -102,6 +102,35 @@
             android:process=":mini"
             android:foregroundServiceType="mediaPlayback" />
 
+        <!-- Notifikasi menetap (tidak bisa disapu) Mini Aplikasi; satu per aplikasi, maks 3 -->
+        <service
+            android:name=".MiniStickyService1"
+            android:exported="false"
+            android:process=":mini"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Notifikasi menetap milik Mini Aplikasi, dengan tombol Hentikan" />
+        </service>
+        <service
+            android:name=".MiniStickyService2"
+            android:exported="false"
+            android:process=":mini"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Notifikasi menetap milik Mini Aplikasi, dengan tombol Hentikan" />
+        </service>
+        <service
+            android:name=".MiniStickyService3"
+            android:exported="false"
+            android:process=":mini"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Notifikasi menetap milik Mini Aplikasi, dengan tombol Hentikan" />
+        </service>
+
         <!-- Penjaga sambungan Shizuku: ringan, hanya menjaga dan memberi tahu, tidak mengubah sistem -->
         <service
             android:name=".KeepAliveService"

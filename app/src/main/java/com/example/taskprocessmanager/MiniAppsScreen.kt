@@ -179,7 +179,7 @@ fun MiniAppsScreen() {
             onEvents = { eventsFor = app },
             conns = list?.firstOrNull { it.app.code == app.code }?.conns ?: emptyList(),
             onRevokeConn = { Apc.removeConn(app.code, it); Thread { MiniApps.syncShortcuts(ctx) }.start(); refresh++ },
-            onRevoke = { PermStore.revoke(app.code, it); refresh++ },
+            onRevoke = { PermStore.revoke(app.code, it); MiniNotify.onRevoked(ctx, app.code, it); refresh++ },
             bg = list?.firstOrNull { it.app.code == app.code }?.bg ?: false,
             onBg = { MiniApps.setBackground(app.code, it); refresh++ },
             onClearCache = { MiniApps.clearCache(app.code); MiniApps.requestWebCacheClear(ctx); refresh++ },
@@ -238,6 +238,8 @@ private fun PermDialog(
                                 PermStore.INTERNET -> stringResource(R.string.mini_perm_internet, value)
                                 PermStore.STORAGE -> stringResource(R.string.mini_perm_storage)
                                 PermStore.DOWNLOAD -> stringResource(R.string.mini_perm_download)
+                                PermStore.NOTIFY -> stringResource(R.string.mini_perm_notify)
+                                PermStore.NOTIFY_STICKY -> stringResource(R.string.mini_perm_notify_sticky)
                                 else -> stringResource(R.string.mini_perm_media)
                             },
                             modifier = Modifier.weight(1f),

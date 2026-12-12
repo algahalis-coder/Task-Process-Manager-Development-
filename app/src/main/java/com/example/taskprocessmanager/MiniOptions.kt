@@ -236,6 +236,8 @@ class MiniOptions(private val act: Activity, private val code: String, private v
                 PermStore.INTERNET -> act.getString(R.string.mini_perm_internet, granted.getValue(t))
                 PermStore.STORAGE -> act.getString(R.string.mini_perm_storage)
                 PermStore.DOWNLOAD -> act.getString(R.string.mini_perm_download)
+                PermStore.NOTIFY -> act.getString(R.string.mini_perm_notify)
+                PermStore.NOTIFY_STICKY -> act.getString(R.string.mini_perm_notify_sticky)
                 else -> act.getString(R.string.mini_perm_media)
             }
             act.getString(R.string.opt_perm_item, name) as CharSequence
@@ -243,6 +245,7 @@ class MiniOptions(private val act: Activity, private val code: String, private v
         show(
             AlertDialog.Builder(act).setTitle(R.string.opt_perm).setItems(labels) { _, which ->
                 PermStore.revoke(code, types[which])
+                MiniNotify.onRevoked(act, code, types[which])
                 showPerms()
             },
         )

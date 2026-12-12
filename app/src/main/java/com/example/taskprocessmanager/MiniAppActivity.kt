@@ -597,7 +597,9 @@ if(s){window.scrollTo(s.x,s.y);window.__tpmPip=null}})()"""
             root.addView(g, g.layoutParamsForRoot())
             val r = object : BroadcastReceiver() {
                 override fun onReceive(c: Context?, i: Intent?) {
-                    when (i?.getStringExtra("act")) {
+                    val a = i?.getStringExtra("act")
+                    if (a == "stop" || a == "toggle" && MiniNotify.hasMedia(code)) mediaNotifAction(a)
+                    else when (a) {
                         "prev" -> mediaAction("previoustrack")
                         "next" -> mediaAction("nexttrack")
                         else -> togglePlayback()
@@ -686,6 +688,35 @@ if(s){window.scrollTo(s.x,s.y);window.__tpmPip=null}})()"""
         }
     }
 
+    /** Android 13+: izin notifikasi sistem untuk aplikasi ini (berlaku untuk semua Mini Aplikasi). */
+    private fun askAndroidNotif() {
+        if (android.os.Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            try { requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 4711) } catch (e: Exception) { }
+        }
+    }
+
+    /** Tombol dari notifikasi media (sebelumnya, putar/jeda, selanjutnya, berhenti). */
+    private fun mediaNotifAction(act: String?) {
+        when (act) {
+            "prev" -> mediaAction("previoustrack")
+            "next" -> mediaAction("nexttrack")
+            "stop" -> {
+                MiniEvents.minor(code, "Tombol Berhenti dari notifikasi media")
+                web?.evaluateJavascript(
+                    "(function(){var f=window.__tpmMS&&window.__tpmMS['stop'];if(typeof f==='function'){f({action:'stop'})}else{var m=document.querySelector('video,audio');if(m)m.pause()}})()",
+                    null,
+                )
+                MiniNotify.clearMedia(applicationContext, code)
+            }
+            else -> {
+                togglePlayback()
+                MiniNotify.mediaToggled(applicationContext, code)
+            }
+        }
+    }
+
     private fun askType(type: String) {
         runOnUiThread {
             if (dialogShowing || isFinishing || type in deniedTypes) return@runOnUiThread
@@ -693,6 +724,8 @@ if(s){window.scrollTo(s.x,s.y);window.__tpmPip=null}})()"""
             var msg = when (type) {
                 PermStore.STORAGE -> getString(R.string.mini_perm_storage_q, appName)
                 PermStore.DOWNLOAD -> getString(R.string.mini_perm_download_q, appName)
+                PermStore.NOTIFY -> getString(R.string.mini_perm_notify_q, appName)
+                PermStore.NOTIFY_STICKY -> getString(R.string.mini_perm_notify_sticky_q, appName)
                 else -> getString(R.string.mini_perm_media_q, appName)
             }
             if (type == PermStore.STORAGE && PermStore.get(code, PermStore.INTERNET) != null) {
@@ -709,6 +742,7 @@ if(s){window.scrollTo(s.x,s.y);window.__tpmPip=null}})()"""
                         if (type == PermStore.DOWNLOAD) {
                             android.widget.Toast.makeText(this, R.string.dl_perm_retry, android.widget.Toast.LENGTH_LONG).show()
                         }
+                        if (type == PermStore.NOTIFY) askAndroidNotif()
                         web?.evaluateJavascript("window.dispatchEvent(new CustomEvent('tpmperm',{detail:'$type'}))", null)
                     }
                 }
@@ -790,6 +824,7 @@ if(s){window.scrollTo(s.x,s.y);window.__tpmPip=null}})()"""
         if (bg && code.isNotEmpty()) TechLog.write("Aplikasi mini $code ditutup (isFinishing=$isFinishing)")
         MiniEvents.major(code, "Ditutup (isFinishing=$isFinishing)")
         if (bg && isFinishing && code.isNotEmpty()) MiniBg.stop(this, code)
+        if (isFinishing && code.isNotEmpty()) MiniNotify.onClosed(applicationContext, code)
         web?.destroy()
         web = null
         super.onDestroy()
@@ -848,7 +883,7 @@ if(s){window.scrollTo(s.x,s.y);window.__tpmPip=null}})()"""
         @JavascriptInterface
         fun request(type: String) {
             val t = alias(type)
-            if (trusted && (t == PermStore.STORAGE || t == PermStore.ALLOWED_FILE || t == PermStore.DOWNLOAD) && PermStore.get(code, t) == null) askType(t)
+            if (trusted && t != PermStore.INTERNET && t in PermStore.TYPES && PermStore.get(code, t) == null) askType(t)
         }
 
         private val storageRoot = File("/storage/emulated/0")
@@ -998,6 +1033,85 @@ if(s){window.scrollTo(s.x,s.y);window.__tpmPip=null}})()"""
             } catch (e: Exception) {
                 false
             }
+        }
+
+        // ---- Notifikasi: lewat TPM, bernama aplikasi, dibatasi lajunya; butuh izin Notifikasi ----
+
+        /** Izin sudah ada dan notifikasi Android aktif? Bila belum: tanya izin, atau minta izin sistem. */
+        private fun notifyGate(sticky: Boolean = false): Boolean {
+            if (!trusted) return false
+            if (PermStore.get(code, PermStore.NOTIFY) == null) { askType(PermStore.NOTIFY); return false }
+            if (sticky && PermStore.get(code, PermStore.NOTIFY_STICKY) == null) { askType(PermStore.NOTIFY_STICKY); return false }
+            if (!MiniNotify.ready(applicationContext)) {
+                runOnUiThread { askAndroidNotif() }
+                MiniEvents.minor(code, "Notifikasi ditolak: izin notifikasi Android belum aktif")
+                return false
+            }
+            return true
+        }
+
+        /** Notifikasi biasa. */
+        @JavascriptInterface
+        fun NotifyService(title: String, text: String): Boolean =
+            notifyGate() && MiniNotify.normal(applicationContext, code, appName, title, text)
+
+        /** Notifikasi latar belakang yang bisa disapu. */
+        @JavascriptInterface
+        fun NotifyServiceBack(title: String, text: String): Boolean =
+            notifyGate() && MiniNotify.back(applicationContext, code, appName, title, text)
+
+        /** Notifikasi latar belakang yang tidak bisa disapu; butuh persetujuan terpisah, selalu ada tombol Hentikan. */
+        @JavascriptInterface
+        fun NotifyServiceBackFalse(title: String, text: String): Boolean =
+            notifyGate(sticky = true) && MiniSticky.start(applicationContext, code, appName, title, text)
+
+        /** Hanya ikon kecil di bilah status. */
+        @JavascriptInterface
+        fun NotifyMainIcon(): Boolean =
+            notifyGate() && MiniNotify.icon(applicationContext, code, appName)
+
+        /** Info / progres (0-99 berjalan, 100 selesai, negatif = tak tentu); id yang sama memperbarui. */
+        @JavascriptInterface
+        fun NotifyInfo(id: String, title: String, text: String, progress: Int): Boolean =
+            notifyGate() && MiniNotify.info(applicationContext, code, appName, id, title, text, progress)
+
+        /** Notifikasi senyap. */
+        @JavascriptInterface
+        fun NotifyServiceSilent(title: String, text: String): Boolean =
+            notifyGate() && MiniNotify.silent(applicationContext, code, appName, title, text)
+
+        /** Notifikasi pemutar media (sampul hanya dari berkas lokal aplikasi ini). Panggil lagi untuk memperbarui. */
+        @JavascriptInterface
+        fun NotifyMediaPlayService(title: String, artist: String, cover: String, playing: Boolean): Boolean =
+            notifyGate() && MiniNotify.mediaPlay(applicationContext, code, appName, title, artist, cover, playing)
+
+        /** Hapus semua notifikasi aplikasi ini. */
+        @JavascriptInterface
+        fun NotifyClear() {
+            if (trusted) MiniNotify.clearAll(applicationContext, code)
+        }
+
+        // ---- Runtime (hanya baca): proses Task HTML Applications, induknya, dan Kejadian milik sendiri ----
+
+        /** Info proses :mini ("Task HTML Applications") yang menjalankan aplikasi ini. */
+        @JavascriptInterface
+        fun RuntimeServiceParent(): String = if (trusted) MiniRuntime.own() else "{}"
+
+        /** Info proses utama Task Process Manager (induk). */
+        @JavascriptInterface
+        fun RuntimeServiceParentMain(): String = if (trusted) MiniRuntime.main(applicationContext) else "{}"
+
+        /** Kejadian milik aplikasi ini (satu-satunya jalan membaca Events). filter: besar | kecil | semua; maks 500 baris. */
+        @JavascriptInterface
+        fun RuntimeServiceMainEvents(filter: String, limit: Int): String {
+            val a = JSONArray()
+            if (!trusted) return a.toString()
+            val f = filter.lowercase()
+            MiniEvents.read(code)
+                .filter { f == "semua" || f == "all" || (f == "besar" && it.major) || (f == "kecil" && !it.major) || (f != "besar" && f != "kecil") }
+                .take(limit.coerceIn(1, 500))
+                .forEach { a.put(JSONObject().put("day", it.day).put("time", it.time).put("major", it.major).put("msg", it.msg)) }
+            return a.toString()
         }
 
         /** Buka pemilih foto/video; hasil lewat event 'tpmmedia' berisi [{url, type}]. */
