@@ -182,6 +182,10 @@
     <string name="opt_manage_settings">Manage Settings</string>
     <string name="opt_open_tpm">Open Task Process Manager</string>
     <string name="opt_cache">Manage cache</string>
+    <string name="opt_restore">Restore App Session</string>
+    <string name="sess_q">This app was shut down improperly. Restore the previous session?</string>
+    <string name="sess_yes">Restore</string>
+    <string name="sess_no">Start fresh</string>
     <string name="opt_perm">Permissions</string>
     <string name="opt_add_shortcut">Add shortcut</string>
     <string name="opt_perm_item">%1$s – tap to revoke</string>

@@ -131,6 +131,7 @@ class MiniOptions(private val act: Activity, private val code: String, private v
             act.getString(R.string.opt_cache),
             act.getString(R.string.opt_perm),
             act.getString(R.string.apc_title),
+            act.getString(R.string.opt_restore) + ": " + onOff(MiniSession.enabled(code)),
             act.getString(R.string.opt_add_shortcut),
         )
         show(
@@ -139,6 +140,11 @@ class MiniOptions(private val act: Activity, private val code: String, private v
                     0 -> showCache()
                     1 -> showPerms()
                     2 -> showApc()
+                    3 -> {
+                        val on = !MiniSession.enabled(code)
+                        MiniSession.setEnabled(code, on)
+                        Toast.makeText(act, act.getString(R.string.opt_restore) + ": " + onOff(on), Toast.LENGTH_SHORT).show()
+                    }
                     else -> {
                         val app = MiniApps.get(code)
                         if (app == null || !MiniApps.pinShortcut(act, app)) toast(R.string.mini_pin_unsupported)

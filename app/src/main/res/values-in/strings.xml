@@ -182,6 +182,10 @@
     <string name="opt_manage_settings">Kelola Pengaturan</string>
     <string name="opt_open_tpm">Buka Task Process Manager</string>
     <string name="opt_cache">Atur Cache</string>
+    <string name="opt_restore">Pulihkan Sesi Aplikasi</string>
+    <string name="sess_q">Aplikasi ini Dinonaktifkan Secara Tidak Benar, Pulihkan Sesi Sebelumnya?</string>
+    <string name="sess_yes">Pulihkan</string>
+    <string name="sess_no">Mulai Baru</string>
     <string name="opt_perm">Izin</string>
     <string name="opt_add_shortcut">Tambah Pintasan</string>
     <string name="opt_perm_item">%1$s – ketuk untuk mencabut</string>

@@ -403,6 +403,9 @@ if(s){window.scrollTo(s.x,s.y);window.__tpmPip=null}})()"""
         web?.evaluateJavascript("window.dispatchEvent(new CustomEvent('tpmmedia',{detail:$arr}))", null)
     }
 
+    private var sessionBegan = false
+    private var pendingRestore: MiniSession.Prev? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         code = intent?.data?.host?.uppercase().orEmpty()
@@ -494,6 +497,23 @@ if(s){window.scrollTo(s.x,s.y);window.__tpmPip=null}})()"""
 
                 private fun isAllowedExternal(u: Uri) = u.scheme == "https" && !u.host.isNullOrEmpty() &&
                     u.host.equals(allowedHost(), ignoreCase = true)
+
+                override fun onPageFinished(view: WebView, url: String?) {
+                    val u = url?.let { Uri.parse(it) }
+                    if (u != null && sessionBegan) {
+                        if (isAllowedExternal(u)) MiniSession.setUrl(code, url) else if (isLocal(u)) MiniSession.setUrl(code, "")
+                    }
+                    val p = pendingRestore
+                    if (p != null && u != null && isLocal(u)) {
+                        pendingRestore = null
+                        view.postDelayed({
+                            view.evaluateJavascript(
+                                "window.dispatchEvent(new CustomEvent('tpmrestore',{detail:{time:${p.time},data:${org.json.JSONObject.quote(p.data)}}}))",
+                                null,
+                            )
+                        }, 300)
+                    }
+                }
 
                 override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
                     inboxStamp = 0L
@@ -642,7 +662,39 @@ if(s){window.scrollTo(s.x,s.y);window.__tpmPip=null}})()"""
                     }
                 }
             }
-            wv.loadDataWithBaseURL(localBase, withCsp(html), "text/html", "utf-8", null)
+            // Pulihkan Sesi Aplikasi: bila sesi sebelumnya tertutup tidak wajar, tawarkan memulihkannya
+            val prev = if (MiniSession.enabled(code)) MiniSession.begin(code) else null
+            sessionBegan = prev != null
+            fun go(restore: Boolean) {
+                if (restore && prev != null) {
+                    pendingRestore = prev
+                    val u = prev.url
+                    if (u.startsWith("https://") && Uri.parse(u).host.equals(allowedHost(), ignoreCase = true)) {
+                        wv.loadUrl(u)
+                        return
+                    }
+                }
+                wv.loadDataWithBaseURL(localBase, withCsp(html), "text/html", "utf-8", null)
+            }
+            if (prev != null && prev.abnormal) {
+                MiniEvents.major(code, "Sesi sebelumnya tertutup tidak wajar; menawarkan pemulihan")
+                AlertDialog.Builder(this)
+                    .setTitle(appName)
+                    .setMessage(R.string.sess_q)
+                    .setCancelable(false)
+                    .setPositiveButton(R.string.sess_yes) { _, _ ->
+                        MiniEvents.major(code, "Sesi dipulihkan")
+                        go(true)
+                    }
+                    .setNegativeButton(R.string.sess_no) { _, _ ->
+                        MiniSession.discard(code)
+                        MiniEvents.major(code, "Sesi sebelumnya dibuang (mulai baru)")
+                        go(false)
+                    }
+                    .show()
+            } else {
+                go(false)
+            }
         } catch (e: Throwable) {
             TechLog.write("Aplikasi mini $code gagal dimuat: ${e.message}")
             showMessage(getString(R.string.mini_load_fail))
@@ -818,6 +870,7 @@ if(s){window.scrollTo(s.x,s.y);window.__tpmPip=null}})()"""
     }
 
     override fun onDestroy() {
+        if (isFinishing && sessionBegan && code.isNotEmpty()) MiniSession.markClean(code)
         watchHandler.removeCallbacks(mediaPoll)
         options?.dismiss()
         try { pipReceiver?.let { unregisterReceiver(it) } } catch (e: Exception) { }
@@ -1090,6 +1143,16 @@ if(s){window.scrollTo(s.x,s.y);window.__tpmPip=null}})()"""
         fun NotifyClear() {
             if (trusted) MiniNotify.clearAll(applicationContext, code)
         }
+
+        // ---- Pulihkan Sesi Aplikasi ----
+
+        /** Simpan keadaan halaman (teks, maks 256 KB) untuk dipulihkan jika aplikasi tertutup tidak wajar. */
+        @JavascriptInterface
+        fun SaveRestoreSessions(text: String): Boolean = trusted && MiniSession.enabled(code) && MiniSession.saveData(code, text)
+
+        /** Ambil keadaan yang disimpan lewat SaveRestoreSessions ("" bila belum ada). */
+        @JavascriptInterface
+        fun LoadRestoreSessions(): String = if (trusted) MiniSession.loadData(code) else ""
 
         // ---- Runtime (hanya baca): proses Task HTML Applications, induknya, dan Kejadian milik sendiri ----
 
