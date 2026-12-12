@@ -183,6 +183,10 @@
     <string name="opt_open_tpm">Open Task Process Manager</string>
     <string name="opt_cache">Manage cache</string>
     <string name="opt_restore">Restore App Session</string>
+    <string name="opt_set_audioweb">Web audio: %s</string>
+    <string name="opt_audioweb_normal">Normal</string>
+    <string name="opt_audioweb_low">Low latency</string>
+    <string name="opt_reload_needed">Reload the app (Options &gt; Reload) to apply.</string>
     <string name="sess_q">This app was shut down improperly. Restore the previous session?</string>
     <string name="sess_yes">Restore</string>
     <string name="sess_no">Start fresh</string>

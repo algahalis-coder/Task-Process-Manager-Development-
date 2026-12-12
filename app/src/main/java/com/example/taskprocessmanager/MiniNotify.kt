@@ -238,7 +238,42 @@ object MiniNotify {
     }
 
     /** Sampul hanya dari berkas lokal Mini Aplikasi itu sendiri (paket), bukan dari tautan luar. */
+    private fun decodeSampled(bytes: ByteArray): Bitmap? {
+        val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
+        var sample = 1
+        while (o.outWidth / sample > 600 || o.outHeight / sample > 600) sample *= 2
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+    }
+
+    /** Sampul bawaan TPM: ikon Mini Aplikasi di atas latar polos, supaya kartu media tidak pernah kosong. */
+    private fun defaultCover(ctx: Context, code: String): Bitmap? = try {
+        val size = 320
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val c = android.graphics.Canvas(bmp)
+        c.drawColor(android.graphics.Color.rgb(43, 43, 53))
+        val icon = MiniApps.icon(ctx, code)
+        val s = 176
+        c.drawBitmap(icon, null, android.graphics.Rect((size - s) / 2, (size - s) / 2, (size + s) / 2, (size + s) / 2), android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))
+        bmp
+    } catch (e: Throwable) {
+        null
+    }
+
     private fun loadCover(code: String, rel: String): Bitmap? {
+        // Gambar kecil buatan halaman sendiri: data:image/jpeg|png|webp;base64,... (maks ~500 KB); tautan luar tidak diterima
+        if (rel.startsWith("data:image/")) {
+            return try {
+                val comma = rel.indexOf(',')
+                val head = rel.substring(0, comma.coerceAtLeast(0)).lowercase()
+                if (comma < 0 || rel.length > 700_000 || !head.contains(";base64") ||
+                    !(head.startsWith("data:image/jpeg") || head.startsWith("data:image/png") || head.startsWith("data:image/webp"))
+                ) return null
+                decodeSampled(android.util.Base64.decode(rel.substring(comma + 1), android.util.Base64.DEFAULT))
+            } catch (e: Exception) {
+                null
+            }
+        }
         if (rel.isBlank() || rel.contains("://") || rel.contains("..")) return null
         return try {
             val e = MiniApps.packEntry(code, rel.trimStart('/')) ?: return null
@@ -259,10 +294,11 @@ object MiniNotify {
             media.getOrPut(code) { MediaState(newSession(ctx, code), appName) }
         }
         st.appName = appName
+        if (title.take(80) != st.title) st.cover = null // lagu baru: jangan pakai sampul lagu sebelumnya
         st.title = title.take(80)
         st.artist = artist.take(80)
         st.playing = playing
-        st.cover = loadCover(code, coverRel) ?: st.cover.takeIf { coverRel.isBlank() }
+        st.cover = loadCover(code, coverRel) ?: st.cover ?: defaultCover(ctx, code)
         postMedia(ctx, code, st)
         MiniEvents.minor(code, "Notifikasi media: ${title.take(40)} (${if (playing) "diputar" else "jeda"})")
         return true

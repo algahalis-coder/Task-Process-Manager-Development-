@@ -639,7 +639,13 @@ if(s){window.scrollTo(s.x,s.y);window.__tpmPip=null}})()"""
                 "var o=ms.setActionHandler.bind(ms);ms.setActionHandler=function(a,f){h[a]=f;return o(a,f)}}catch(e){}})();" +
                 // Catat nama dari <a download="nama"> karena WebView tidak meneruskannya ke pengunduh
                 "(function(){document.addEventListener('click',function(e){try{var a=e.target&&e.target.closest?e.target.closest('a[download]'):null;" +
-                "if(a){window.__tpmDlName=a.getAttribute('download')||'';window.__tpmDlT=Date.now();}}catch(x){}},true)})();"
+                "if(a){window.__tpmDlName=a.getAttribute('download')||'';window.__tpmDlT=Date.now();}}catch(x){}},true)})();" +
+                // Audio Web: Biasa — AudioContext tanpa latencyHint dibuat 'playback' (jalur suara biasa yang terbaca pengukur Level)
+                (if (MiniApps.prefStr(code, "audioweb", "normal") == "normal")
+                    "(function(){if(window.__tpmAC)return;window.__tpmAC=1;['AudioContext','webkitAudioContext'].forEach(function(n){var O=window[n];if(!O)return;" +
+                        "var W=function(o){var p=o||{};if(p.latencyHint===undefined){p=Object.assign({},p,{latencyHint:'playback'})}return new O(p)};" +
+                        "W.prototype=O.prototype;try{Object.defineProperty(W,'name',{value:O.name})}catch(e){}window[n]=W})})();"
+                else "")
             try {
                 if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
                     WebViewCompat.addDocumentStartJavaScript(wv, msScript, setOf("*"))

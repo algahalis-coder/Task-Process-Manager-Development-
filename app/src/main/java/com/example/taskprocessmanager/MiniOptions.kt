@@ -274,11 +274,13 @@ class MiniOptions(private val act: Activity, private val code: String, private v
         val pip = MiniApps.prefBool(code, "pip", true)
         val keep = MiniApps.prefBool(code, "keepOn", false)
         val orient = MiniApps.prefStr(code, "orient", "auto")
+        val aw = MiniApps.prefStr(code, "audioweb", "normal")
         val labels = arrayOf<CharSequence>(
             act.getString(R.string.opt_set_bg, onOff(bg)),
             act.getString(R.string.opt_set_pip, onOff(pip)),
             act.getString(R.string.opt_set_keepon, onOff(keep)),
             act.getString(R.string.opt_set_orient, orientLabel(orient)),
+            act.getString(R.string.opt_set_audioweb, act.getString(if (aw == "normal") R.string.opt_audioweb_normal else R.string.opt_audioweb_low)),
             act.getString(R.string.opt_rename),
         )
         show(
@@ -307,6 +309,11 @@ class MiniOptions(private val act: Activity, private val code: String, private v
                         }
                         MiniApps.setPrefStr(code, "orient", next)
                         actions.orientChanged()
+                        showSettings()
+                    }
+                    4 -> {
+                        MiniApps.setPrefStr(code, "audioweb", if (aw == "normal") "low" else "normal")
+                        toast(R.string.opt_reload_needed)
                         showSettings()
                     }
                     else -> showRename()

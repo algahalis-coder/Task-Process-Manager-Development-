@@ -183,6 +183,10 @@
     <string name="opt_open_tpm">Buka Task Process Manager</string>
     <string name="opt_cache">Atur Cache</string>
     <string name="opt_restore">Pulihkan Sesi Aplikasi</string>
+    <string name="opt_set_audioweb">Audio Web: %s</string>
+    <string name="opt_audioweb_normal">Biasa</string>
+    <string name="opt_audioweb_low">Latensi Rendah</string>
+    <string name="opt_reload_needed">Muat ulang aplikasi (Opsi &gt; Muat Ulang) agar berlaku.</string>
     <string name="sess_q">Aplikasi ini Dinonaktifkan Secara Tidak Benar, Pulihkan Sesi Sebelumnya?</string>
     <string name="sess_yes">Pulihkan</string>
     <string name="sess_no">Mulai Baru</string>

@@ -221,6 +221,7 @@ fun AudioScreen(ui: UiState, vm: MonitorViewModel) {
     var volumes by remember { mutableStateOf<List<Volume>>(emptyList()) }
     var players by remember { mutableStateOf<List<Pair<Int, Int?>>?>(null) }
     var level by remember { mutableStateOf<Float?>(null) }
+    var levelDb by remember { mutableStateOf(-100f) }
     var selected by remember { mutableStateOf<AudioDev?>(null) }
 
     val levelOn = ui.settings.effAudioLevel &&
@@ -242,6 +243,7 @@ fun AudioScreen(ui: UiState, vm: MonitorViewModel) {
                 var smooth = 0f
                 var volFactor = 1f
                 var tickN = 0
+                var dbSmooth = -100.0
                 while (true) {
                     if (tickN++ % 8 == 0) {
                         val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
@@ -260,6 +262,10 @@ fun AudioScreen(ui: UiState, vm: MonitorViewModel) {
                         val target = (((db + 50.0) / 50.0).coerceIn(0.0, 1.0).toFloat()) * volFactor
                         smooth = if (target > smooth) target else (smooth - 0.04f).coerceAtLeast(target)
                         level = smooth
+                        // Angka dB (dBFS) yang sudah memperhitungkan volume media; diperbarui ~4x per detik agar terbaca
+                        val dbAdj = if (rms <= 1.5e-4) -100.0 else db + 20.0 * Math.log10(volFactor.toDouble().coerceAtLeast(0.001))
+                        dbSmooth = if (dbSmooth <= -99.0 || dbAdj <= -99.0) dbAdj else dbSmooth * 0.7 + dbAdj * 0.3
+                        if (tickN % 4 == 0) levelDb = dbSmooth.toFloat()
                     } else {
                         level = null
                     }
@@ -331,7 +337,7 @@ fun AudioScreen(ui: UiState, vm: MonitorViewModel) {
         if (devices.isEmpty()) {
             item { Text(stringResource(R.string.audio_no_devices), style = MaterialTheme.typography.bodyMedium) }
         }
-        items(devices.size) { i -> DeviceCard(devices[i], level) { selected = devices[i] } }
+        items(devices.size) { i -> DeviceCard(devices[i], level, levelDb = levelDb) { selected = devices[i] } }
 
         item {
             Text(
@@ -384,7 +390,7 @@ fun AudioScreen(ui: UiState, vm: MonitorViewModel) {
 }
 
 @Composable
-private fun DeviceCard(d: AudioDev, level: Float?, onClick: () -> Unit = {}) {
+private fun DeviceCard(d: AudioDev, level: Float?, levelDb: Float? = null, onClick: () -> Unit = {}) {
     Card(Modifier.fillMaxWidth().clickable(onClick = onClick)) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.Top) {
             Image(painterResource(d.icon), contentDescription = null, modifier = Modifier.size(48.dp))
@@ -419,7 +425,15 @@ private fun DeviceCard(d: AudioDev, level: Float?, onClick: () -> Unit = {}) {
                             style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.weight(0.22f),
                         )
-                        LevelMeter(level, Modifier.weight(0.78f))
+                        LevelMeter(level, Modifier.weight(if (levelDb != null) 0.54f else 0.78f))
+                        if (levelDb != null) {
+                            Text(
+                                if (levelDb <= -80f) "— dB" else String.format(java.util.Locale.US, "%.0f dB", levelDb),
+                                style = MaterialTheme.typography.bodySmall,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                                modifier = Modifier.weight(0.24f),
+                            )
+                        }
                     }
                 }
                 if (d.volMax > 0) {
@@ -560,6 +574,7 @@ fun AudioInputScreen(ui: UiState, vm: MonitorViewModel) {
     var muted by remember { mutableStateOf(false) }
     var recorders by remember { mutableStateOf<List<Int>?>(null) }
     var inLevel by remember { mutableStateOf<Float?>(null) }
+    var inDb by remember { mutableStateOf(-100f) }
     var selected by remember { mutableStateOf<AudioDev?>(null) }
     var routedId by remember { mutableIntStateOf(-1) }
 
@@ -605,6 +620,7 @@ fun AudioInputScreen(ui: UiState, vm: MonitorViewModel) {
                 val buf = ShortArray(1024)
                 var smooth = 0f
                 var n = 0
+                var dbS = -100.0
                 while (true) {
                     val got = r.read(buf, 0, buf.size)
                     if (got > 0) {
@@ -619,6 +635,9 @@ fun AudioInputScreen(ui: UiState, vm: MonitorViewModel) {
                         val target = ((db + 60.0) / 50.0).coerceIn(0.0, 1.0).toFloat()
                         smooth = if (target > smooth) target else (smooth - 0.05f).coerceAtLeast(target)
                         inLevel = smooth
+                        val dbIn = if (rms <= 1e-4) -100.0 else db
+                        dbS = if (dbS <= -99.0 || dbIn <= -99.0) dbIn else dbS * 0.7 + dbIn * 0.3
+                        if (n % 4 == 0) inDb = dbS.toFloat()
                     } else if (got < 0) {
                         inLevel = null
                         delay(200)
@@ -712,7 +731,7 @@ fun AudioInputScreen(ui: UiState, vm: MonitorViewModel) {
         items(devices.size) { i ->
             val d = devices[i]
             if (levelOn && d.id == routedId) {
-                DeviceCard(d.copy(active = true), inLevel) { selected = d }
+                DeviceCard(d.copy(active = true), inLevel, levelDb = inDb) { selected = d }
             } else {
                 DeviceCard(d, null) { selected = d }
             }
