@@ -15,6 +15,15 @@ import org.json.JSONObject
 /** Satu aplikasi mini: HTML yang dijalankan sebagai aplikasi terpisah. */
 data class MiniApp(val code: String, val name: String, val created: Long)
 
+/** Hasil memperbarui Mini Aplikasi. */
+sealed class MiniUpdate {
+    object Ok : MiniUpdate()
+    object Same : MiniUpdate()
+    data class Other(val name: String) : MiniUpdate()
+    object NoAccess : MiniUpdate()
+    object Failed : MiniUpdate()
+}
+
 sealed class MiniResult {
     data class Created(val app: MiniApp) : MiniResult()
     object NoAccess : MiniResult()
@@ -181,6 +190,150 @@ object MiniApps {
             TechLog.write("Gagal membuat aplikasi mini: ${e.message}")
             if (code.isNotEmpty()) dataDir(code).deleteRecursively()
             MiniResult.Failed
+        }
+    }
+
+    // ---- Pembaruan dan riwayat versi: data/<Kode>/App/Versions/<tanggal_jam>/ (isinya app.html dan app.packhtml lama) ----
+
+    private const val KEEP_VERSIONS = 3
+    fun versionsDir(code: String) = File(appDir(code), "Versions")
+
+    /** Versi lama, terbaru dulu (nama folder = tanggal_jam). */
+    fun versions(code: String): List<String> = try {
+        versionsDir(code).listFiles()?.filter { it.isDirectory }?.map { it.name }?.sortedDescending() ?: emptyList()
+    } catch (e: Exception) {
+        emptyList()
+    }
+
+    private fun newStamp(code: String): String {
+        val base = java.text.SimpleDateFormat("yyyy-MM-dd_HH-mm", java.util.Locale.US).format(java.util.Date())
+        var s = base
+        var n = 2
+        while (File(versionsDir(code), s).exists()) { s = "$base-$n"; n++ }
+        return s
+    }
+
+    /** Salin berkas aktif ke Versions/<stamp>; null bila gagal. */
+    private fun snapshotCurrent(code: String): File? = try {
+        val d = File(versionsDir(code), newStamp(code))
+        if (!AppFolders.ensure(d)) null
+        else {
+            listOf(htmlFile(code), packFile(code)).forEach { if (it.isFile) it.copyTo(File(d, it.name), overwrite = true) }
+            d
+        }
+    } catch (e: Exception) {
+        null
+    }
+
+    private fun restoreFrom(code: String, from: File) {
+        for (n in listOf("app.html", "app.packhtml")) {
+            val s = File(from, n)
+            val t = File(appDir(code), n)
+            if (s.isFile) s.copyTo(t, overwrite = true) else t.delete()
+        }
+    }
+
+    /** Versi lebih dari batas dipindah ke TMP (appver-<Kode>-<stamp>), lalu dibersihkan LogRetention setelah 14 hari. */
+    private fun pruneVersions(code: String) {
+        try {
+            val all = versions(code)
+            if (all.size <= KEEP_VERSIONS) return
+            if (!AppFolders.ensure(AppFolders.tmp)) return
+            for (old in all.drop(KEEP_VERSIONS)) {
+                val src = File(versionsDir(code), old)
+                var dest = File(AppFolders.tmp, "appver-$code-$old")
+                var n = 2
+                while (dest.exists()) { dest = File(AppFolders.tmp, "appver-$code-$old-$n"); n++ }
+                if (src.renameTo(dest)) dest.setLastModified(System.currentTimeMillis())
+            }
+        } catch (e: Exception) {
+            TechLog.write("Gagal merapikan versi lama: ${e.message}")
+        }
+    }
+
+    private fun sha(f: File): String? = try {
+        val md = java.security.MessageDigest.getInstance("SHA-256")
+        f.inputStream().use { i -> val b = ByteArray(8192); while (true) { val r = i.read(b); if (r <= 0) break; md.update(b, 0, r) } }
+        md.digest().joinToString("") { "%02x".format(it) }
+    } catch (e: Exception) {
+        null
+    }
+
+    private fun closeRunning(ctx: Context, code: String) {
+        try {
+            runningTasks(ctx).filter { it.taskInfo.baseIntent?.data?.host.equals(code, ignoreCase = true) }
+                .forEach { it.finishAndRemoveTask() }
+        } catch (e: Exception) {
+            // abaikan
+        }
+    }
+
+    /**
+     * Ganti isi Mini Aplikasi [code] dengan [src] (.html atau .packhtml). Kode, alamat, data, izin, dan koneksi tetap.
+     * Versi lama disimpan di App/Versions; bila gagal, versi lama otomatis dikembalikan.
+     */
+    fun update(ctx: Context, code: String, src: File, force: Boolean = false): MiniUpdate {
+        if (!AppFolders.hasAccess()) return MiniUpdate.NoAccess
+        return try {
+            if (get(code) == null || !src.isFile || src.length() > MAX_PACK) return MiniUpdate.Failed
+            val isPack = src.extension.equals("packhtml", true)
+            val newHash = sha(src) ?: return MiniUpdate.Failed
+            val cur = if (isPack) packFile(code) else htmlFile(code)
+            if (cur.isFile && sha(cur) == newHash) return MiniUpdate.Same
+            if (!force) {
+                for (o in list()) {
+                    if (o.code == code) continue
+                    val f = if (isPack) packFile(o.code) else htmlFile(o.code)
+                    if (f.isFile && sha(f) == newHash) return MiniUpdate.Other(o.name)
+                }
+            }
+            closeRunning(ctx, code)
+            val oldSize = htmlFile(code).length()
+            val snap = snapshotCurrent(code) ?: return MiniUpdate.Failed
+            try {
+                val fileName = src.nameWithoutExtension.trim().take(40).ifEmpty { code }
+                if (isPack) importPack(code, src) else buildPack(code, src, fileName)
+                if (!htmlFile(code).isFile) throw IllegalStateException("HTML kosong")
+            } catch (e: Exception) {
+                restoreFrom(code, snap)
+                snap.deleteRecursively()
+                TechLog.write("Pembaruan $code gagal, versi lama dikembalikan: ${e.message}")
+                MiniEvents.major(code, "Pembaruan gagal, versi lama dikembalikan: ${e.message}")
+                return MiniUpdate.Failed
+            }
+            pruneVersions(code)
+            requestWebCacheClear(ctx)
+            MiniEvents.major(code, "Diperbarui dari ${src.name}: ${oldSize} -> ${htmlFile(code).length()} byte; versi lama: ${snap.name}")
+            TechLog.write("Aplikasi mini $code diperbarui (versi lama ${snap.name})")
+            MiniUpdate.Ok
+        } catch (e: Exception) {
+            TechLog.write("Gagal memperbarui aplikasi mini: ${e.message}")
+            MiniUpdate.Failed
+        }
+    }
+
+    /** Kembali ke versi [stamp]; versi yang sedang aktif disimpan dulu sebagai versi lama (jadi bisa dibatalkan). */
+    fun rollback(ctx: Context, code: String, stamp: String): Boolean {
+        return try {
+            if (!AppFolders.hasAccess() || stamp.contains('/') || stamp.contains("..")) return false
+            val target = File(versionsDir(code), stamp)
+            if (!target.isDirectory || !File(target, "app.html").isFile) return false
+            closeRunning(ctx, code)
+            val snap = snapshotCurrent(code) ?: return false
+            try {
+                restoreFrom(code, target)
+            } catch (e: Exception) {
+                restoreFrom(code, snap)
+                snap.deleteRecursively()
+                return false
+            }
+            target.deleteRecursively()
+            pruneVersions(code)
+            requestWebCacheClear(ctx)
+            MiniEvents.major(code, "Kembali ke versi $stamp; versi sebelumnya disimpan: ${snap.name}")
+            true
+        } catch (e: Exception) {
+            false
         }
     }
 

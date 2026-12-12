@@ -41,6 +41,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -377,6 +378,58 @@ private fun FolderListing(path: String, onEnter: (String) -> Unit, onOpenInFm: (
     }
     val l = listing
     val entries = l?.entries
+
+    // Perbarui Mini Aplikasi: pilih aplikasi -> konfirmasi -> (bila berkas sama dengan aplikasi lain) tanya lagi
+    var updFile by remember { mutableStateOf<File?>(null) }
+    var updApp by remember { mutableStateOf<MiniApp?>(null) }
+    var updOther by remember { mutableStateOf<String?>(null) }
+    fun runUpdate(force: Boolean) {
+        val f = updFile ?: return
+        val a = updApp ?: return
+        scope.launch {
+            val r = withContext(Dispatchers.IO) { MiniApps.update(ctx, a.code, f, force) }
+            when (r) {
+                MiniUpdate.Ok -> { Toast.makeText(ctx, ctx.getString(R.string.mini_update_ok, a.name), Toast.LENGTH_LONG).show(); updFile = null; updApp = null; updOther = null }
+                MiniUpdate.Same -> { Toast.makeText(ctx, ctx.getString(R.string.mini_update_same), Toast.LENGTH_LONG).show(); updFile = null; updApp = null }
+                is MiniUpdate.Other -> updOther = r.name
+                MiniUpdate.NoAccess -> Toast.makeText(ctx, ctx.getString(R.string.mini_no_access), Toast.LENGTH_LONG).show()
+                MiniUpdate.Failed -> { Toast.makeText(ctx, ctx.getString(R.string.mini_update_fail), Toast.LENGTH_LONG).show(); updFile = null; updApp = null }
+            }
+        }
+    }
+    val uf = updFile
+    if (uf != null) {
+        val apps = remember(uf) { MiniApps.list() }
+        val ua = updApp
+        val uo = updOther
+        when {
+            uo != null -> AlertDialog(
+                onDismissRequest = { updOther = null; updApp = null },
+                title = { Text(stringResource(R.string.mini_update)) },
+                text = { Text(stringResource(R.string.mini_update_other, uo)) },
+                confirmButton = { TextButton(onClick = { updOther = null; runUpdate(true) }) { Text(stringResource(R.string.mini_update_go)) } },
+                dismissButton = { TextButton(onClick = { updOther = null; updApp = null }) { Text(stringResource(R.string.close)) } },
+            )
+            ua != null -> AlertDialog(
+                onDismissRequest = { updApp = null },
+                title = { Text(stringResource(R.string.mini_update)) },
+                text = { Text(stringResource(R.string.mini_update_confirm, ua.name, uf.name)) },
+                confirmButton = { TextButton(onClick = { runUpdate(false) }) { Text(stringResource(R.string.mini_update_go)) } },
+                dismissButton = { TextButton(onClick = { updApp = null }) { Text(stringResource(R.string.close)) } },
+            )
+            else -> AlertDialog(
+                onDismissRequest = { updFile = null },
+                title = { Text(stringResource(R.string.mini_update_pick)) },
+                text = {
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        if (apps.isEmpty()) Text(stringResource(R.string.mini_empty))
+                        for (a in apps) TextButton(onClick = { updApp = a }) { Text(a.name) }
+                    }
+                },
+                confirmButton = { TextButton(onClick = { updFile = null }) { Text(stringResource(R.string.close)) } },
+            )
+        }
+    }
     when {
         l == null -> Text(stringResource(R.string.loading_data), modifier = Modifier.padding(16.dp))
         entries == null -> Text(stringResource(R.string.nt_unreadable), modifier = Modifier.padding(16.dp))
@@ -412,6 +465,9 @@ private fun FolderListing(path: String, onEnter: (String) -> Unit, onOpenInFm: (
                                 }
                             }
                         }) else null,
+                        onUpdateApp = if (!e.isDir && (e.name.endsWith(".html", true) || e.name.endsWith(".htm", true) || e.name.endsWith(".packhtml", true))) ({
+                            updFile = e.file
+                        }) else null,
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 }
@@ -430,12 +486,13 @@ private fun EntryRow(
     onClick: () -> Unit,
     onOpenInFm: (() -> Unit)?,
     onMakeApp: (() -> Unit)? = null,
+    onUpdateApp: (() -> Unit)? = null,
 ) {
     var menu by remember { mutableStateOf(false) }
     Row(
         Modifier
             .fillMaxWidth()
-            .combinedClickable(onClick = onClick, onLongClick = { if (onOpenInFm != null || onMakeApp != null) menu = true })
+            .combinedClickable(onClick = onClick, onLongClick = { if (onOpenInFm != null || onMakeApp != null || onUpdateApp != null) menu = true })
             .padding(start = 16.dp, top = 4.dp, bottom = 4.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -450,7 +507,7 @@ private fun EntryRow(
                 maxLines = 1,
             )
         }
-        if (onOpenInFm != null || onMakeApp != null) {
+        if (onOpenInFm != null || onMakeApp != null || onUpdateApp != null) {
             Box {
                 IconButton(onClick = { menu = true }) {
                     Image(painterResource(R.drawable.ic_more), contentDescription = null, modifier = Modifier.size(22.dp))
@@ -471,6 +528,15 @@ private fun EntryRow(
                             onClick = {
                                 menu = false
                                 onMakeApp()
+                            },
+                        )
+                    }
+                    if (onUpdateApp != null) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.mini_update)) },
+                            onClick = {
+                                menu = false
+                                onUpdateApp()
                             },
                         )
                     }

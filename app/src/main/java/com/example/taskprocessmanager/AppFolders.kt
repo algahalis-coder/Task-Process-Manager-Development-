@@ -247,6 +247,10 @@ object LogRetention {
             // 2. Berkas di TMP: 14 hari dihapus, 7 hari ganti ekstensi jadi .tmp.
             //    Kejadian (events-*): Besar dihapus setelah 14 hari di TMP, Kecil setelah 7 hari; ekstensinya tidak diganti.
             AppFolders.tmp.listFiles()?.forEach { f ->
+                if (f.isDirectory && f.name.startsWith("appver-")) {
+                    if (now - f.lastModified() >= DELETE_AFTER) f.deleteRecursively()
+                    return@forEach
+                }
                 if (!f.isFile) return@forEach
                 val age = now - f.lastModified()
                 val isEv = f.name.startsWith("events-") && (f.name.endsWith(MiniEvents.MAJOR) || f.name.endsWith(MiniEvents.MINOR))

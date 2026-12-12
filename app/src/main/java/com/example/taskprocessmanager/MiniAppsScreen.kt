@@ -34,6 +34,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private class MiniItem(val app: MiniApp, val icon: android.graphics.Bitmap, val perms: Map<String, String>, val cache: Long, val bg: Boolean, val conns: List<Apc.Conn>)
@@ -54,6 +55,7 @@ fun MiniAppsScreen() {
     var permFor by remember { mutableStateOf<MiniApp?>(null) }
     var taskCode by remember { mutableStateOf<Pair<String, Long>?>(null) }
     var eventsFor by remember { mutableStateOf<MiniApp?>(null) }
+    var versionsFor by remember { mutableStateOf<MiniApp?>(null) }
     val notifLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
     ) { taskCode = Apc.newCode(ctx) }
@@ -177,6 +179,7 @@ fun MiniAppsScreen() {
         PermDialog(
             app, cur, cacheBytes,
             onEvents = { eventsFor = app },
+            onVersions = { versionsFor = app },
             conns = list?.firstOrNull { it.app.code == app.code }?.conns ?: emptyList(),
             onRevokeConn = { Apc.removeConn(app.code, it); Thread { MiniApps.syncShortcuts(ctx) }.start(); refresh++ },
             onRevoke = { PermStore.revoke(app.code, it); MiniNotify.onRevoked(ctx, app.code, it); refresh++ },
@@ -192,6 +195,42 @@ fun MiniAppsScreen() {
         )
     }
     eventsFor?.let { app -> EventsDialog(app) { eventsFor = null } }
+    versionsFor?.let { app ->
+        var picked by remember(app.code) { mutableStateOf<String?>(null) }
+        val vs = remember(app.code, refresh) { MiniApps.versions(app.code) }
+        val scope = androidx.compose.runtime.rememberCoroutineScope()
+        val p = picked
+        if (p != null) {
+            AlertDialog(
+                onDismissRequest = { picked = null },
+                title = { Text(stringResource(R.string.mini_versions)) },
+                text = { Text(stringResource(R.string.mini_versions_q, p)) },
+                confirmButton = {
+                    TextButton(onClick = {
+                        scope.launch {
+                            val ok = withContext(Dispatchers.IO) { MiniApps.rollback(ctx, app.code, p) }
+                            Toast.makeText(ctx, if (ok) ctx.getString(R.string.mini_versions_done, p) else ctx.getString(R.string.mini_update_fail), Toast.LENGTH_LONG).show()
+                            picked = null
+                            refresh++
+                        }
+                    }) { Text(stringResource(R.string.mini_versions_go)) }
+                },
+                dismissButton = { TextButton(onClick = { picked = null }) { Text(stringResource(R.string.close)) } },
+            )
+        } else {
+            AlertDialog(
+                onDismissRequest = { versionsFor = null },
+                title = { Text(stringResource(R.string.mini_versions) + " – " + app.name) },
+                text = {
+                    Column {
+                        if (vs.isEmpty()) Text(stringResource(R.string.mini_versions_none))
+                        for (v in vs) TextButton(onClick = { picked = v }) { Text(v) }
+                    }
+                },
+                confirmButton = { TextButton(onClick = { versionsFor = null }) { Text(stringResource(R.string.close)) } },
+            )
+        }
+    }
     deleting?.let { app ->
         AlertDialog(
             onDismissRequest = { deleting = null },
@@ -217,6 +256,7 @@ private fun PermDialog(
     conns: List<Apc.Conn>,
     onRevokeConn: (String) -> Unit,
     onEvents: () -> Unit,
+    onVersions: () -> Unit,
     bg: Boolean,
     onBg: (Boolean) -> Unit,
     onRevoke: (String) -> Unit,
@@ -291,6 +331,10 @@ private fun PermDialog(
                         modifier = Modifier.weight(1f),
                     )
                     TextButton(onClick = onClearCache, enabled = cacheBytes > 0) { Text(stringResource(R.string.mini_cache_clear)) }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.mini_versions), modifier = Modifier.weight(1f))
+                    TextButton(onClick = onVersions) { Text(stringResource(R.string.ev_open)) }
                 }
             }
         },
