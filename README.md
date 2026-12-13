@@ -1,70 +1,72 @@
 # Task Process Manager
 
-Aplikasi Android untuk melihat dan mengelola proses di HP, seperti Task Manager di komputer.
-Dibangun dengan Kotlin, Jetpack Compose, dan Shizuku. Dirancang dan dibuat lewat HP, tanpa PC.
+**English** | [Bahasa Indonesia](README.id.md)
 
-- Bahasa: English dan Indonesia (bawaan mengikuti bahasa HP, bisa diubah di Settings).
-- Android 11 (API 30) ke atas.
-- Prinsip: aplikasi ini untuk pemakaian wajar. Fitur yang mengubah sistem punya pengaman dan cara memulihkan.
-  **Aplikasi lain, termasuk Mini Aplikasi, tidak pernah mendapat akses Shizuku atau ADB lewat Task Process Manager.**
+An Android app for viewing and managing the processes on your phone, like Task Manager on a computer.
+Built with Kotlin, Jetpack Compose and Shizuku. Designed and built entirely from a phone, without a PC.
 
-## Fitur dasar
+- Languages: English and Indonesian (follows the phone language by default, can be changed in Settings).
+- Android 11 (API 30) and above.
+- Principle: the app is meant for reasonable use. Features that change the system have safeguards and a way to undo them.
+  **Other apps, including Mini Apps, never get Shizuku or ADB access through Task Process Manager.**
 
-### Proses
-- Daftar proses berbentuk pohon, dengan dua tampilan (Settings): **Pohon Aplikasi** (bawaan) dan **Pohon Asli**.
-- Tiap baris menampilkan CPU dan RAM sendiri, berwarna sesuai besar pemakaian. Seluruh tabel bergeser kiri-kanan bersama.
-- Aplikasi pengguna tampil dengan nama dan ikon. Nama proses bisa kamu beri label sendiri.
-- Menu klik dua kali atau tekan lama: Kill Process, Kill Process Tree, Properti Proses.
-- Aplikasi ini tidak bisa mematikan dirinya sendiri, dan proses sistem tidak bisa dimatikan.
-- Bilah **Penggunaan Total** di halaman Process: CPU, Memori, Grafis, Disk, dan Jaringan.
+## Core features
 
-### Halaman lain
-- **Detail Process**, **Service**, **Background Process**, dan **Log**.
-- **Background Process** punya **Mode** per aplikasi (Efficiency, Sleeping, Beku, Bebas, Normal), dengan pengaman dan cara memulihkan.
-- **Performance Phone**: grafik pemakaian dan tab **Audio** (perangkat keluaran dan masukan, volume, serta meter level suara dengan angka dB). Tab Audio hanya membaca, tidak mengubah apa pun.
-- Kolom opsional: baca/tulis disk dan jaringan per aplikasi, serta PSS.
+### Processes
+- Process list as a tree, with two views (Settings): **App Tree** (default) and **Real Tree**.
+- Each row shows its own CPU and RAM, colored by usage. The whole table scrolls sideways together.
+- User apps are shown with their name and icon. You can give any process your own label.
+- Double-tap or long-press menu: Kill Process, Kill Process Tree, Process Properties.
+- The app cannot kill itself, and system processes cannot be killed.
+- **Total Usage** bar on the Process page: CPU, Memory, Graphics, Disk and Network.
 
-### Pendukung
-- **Kamus Aplikasi**: deskripsi dan info aplikasi buatanmu sendiri, ditambah kamus bawaan.
-- **Log** tersimpan di `/Task Process Manager/log/`. Log lama dipindah ke TMP otomatis, lalu dihapus.
-- **Pencadangan** dan kunci aplikasi.
-- **Mode Lite / Biasa** untuk menghemat tenaga.
-- **New Task**: penjelajah folder hanya-lihat (pratinjau), tempat membuat Mini Aplikasi.
+### Other pages
+- **Process Detail**, **Service**, **Background Process** and **Log**.
+- **Background Process** has a per-app **Mode** (Efficiency, Sleeping, Frozen, Free, Normal), with safeguards and a way to restore.
+- **Performance Phone**: usage charts and an **Audio** tab (output and input devices, volume, and a sound level meter with a dB number). The Audio tab is read-only and changes nothing.
+- Optional columns: disk read/write and per-app network, plus PSS.
 
-## Mini Aplikasi
+### Supporting features
+- **App Dictionary**: your own descriptions and info for apps, plus a built-in dictionary.
+- **Logs** are saved in `/Task Process Manager/log/`. Old logs move to TMP automatically, then get deleted.
+- **Backup** and app lock.
+- **Lite / Normal mode** to save power.
+- **New Task**: a view-only folder browser (preview) where Mini Apps are created.
 
-Mini Aplikasi adalah halaman HTML yang dijalankan sebagai aplikasi kecil di dalam Task Process Manager.
+## Mini Apps
 
-- Buat dari file `.html` atau `.packhtml` lewat **Jadikan Aplikasi** di New Task. Paling banyak 3 Mini Aplikasi berjalan bersamaan.
-- Tiap Mini Aplikasi punya alamat lokal sendiri (`https://<kode>.taskpro.localhost/...`) yang hanya dilayani Task Process Manager.
-  Datanya terpisah dari Mini Aplikasi lain, dan tidak ada server atau port yang terbuka.
-- **Izin per aplikasi**, bisa dicabut kapan saja: Internet (satu situs per aplikasi), Penyimpanan (hanya baca), Media (pemilih foto), dan Notifikasi.
-- **Jembatan `TPM`** untuk halaman lokal: notifikasi biasa, latar belakang, info, senyap, dan **notifikasi media** (dengan sampul),
-  informasi proses (hanya baca), Events, serta **Pulihkan Sesi Aplikasi** setelah aplikasi tertutup tidak wajar.
-- **Perbarui Mini Aplikasi** dengan riwayat versi, dan bisa dikembalikan ke versi sebelumnya.
-- **Unduhan** sendiri: 10 bagian paralel, antrean, dan lanjut otomatis.
-- Mode gambar dalam gambar (PiP), tetap menyala, orientasi, dan **Audio Web: Biasa / Latensi Rendah** per aplikasi.
-- **Events** dicatat per aplikasi (besar dan kecil) dan dibersihkan otomatis.
-- **APC (Kebijakan Koneksi Aplikasi)**: pertukaran data dengan aplikasi lain lewat pairing kode dan persetujuanmu.
-  Hanya data, tidak pernah perintah sistem.
+A Mini App is an HTML page that runs as a small app inside Task Process Manager.
 
-## Menjalankan fitur proses
+- Create one from an `.html` or `.packhtml` file with **Make App** in New Task. Up to 3 Mini Apps can run at the same time.
+- Each Mini App has its own local address (`https://<code>.taskpro.localhost/...`) served only by Task Process Manager.
+  Its data is separate from other Mini Apps, and no server or port is opened.
+- **Per-app permissions**, revocable at any time: Internet (one site per app), Storage (read-only), Media (photo picker) and Notifications.
+- **`TPM` bridge** for local pages: normal, background, info and silent notifications, and a **media notification** (with cover art),
+  read-only process info, Events, and **Restore App Session** after the app was closed improperly.
+- **Update Mini App** with version history, and rollback to a previous version.
+- Built-in **downloads**: 10 parallel segments, a queue and automatic resume.
+- Picture-in-picture (PiP), keep screen on, orientation, and per-app **Web Audio: Normal / Low Latency**.
+- **Events** are recorded per app (major and minor) and cleaned up automatically.
+- **APC (App Policies Connections)**: data exchange with other apps through code pairing and your approval.
+  Data only, never system commands.
 
-1. Pasang aplikasi Shizuku dan mulai lewat Wireless debugging (Android 11+) atau ADB.
-2. Buka Task Process Manager, lalu beri izin Shizuku saat diminta.
-3. Untuk menyimpan log, aktifkan "Akses semua file" di Settings.
+## Using the process features
 
-## Membangun APK lewat GitHub (tanpa PC)
+1. Install the Shizuku app and start it through Wireless debugging (Android 11+) or ADB.
+2. Open Task Process Manager and grant the Shizuku permission when asked.
+3. To save logs, enable "All files access" in Settings.
 
-1. Unggah seluruh isi folder ini ke repositori GitHub (cabang `main`).
-2. Buka tab **Actions**. Workflow **Build APK** berjalan otomatis (sekitar 5 menit).
-   Bisa juga dijalankan manual lewat **Run workflow**.
-3. Setelah hijau, buka halaman **Releases** di repositori. File `app-debug.apk` ada di sana.
-4. Unduh dan pasang di HP. Android akan meminta izin "pasang dari sumber tidak dikenal" sekali.
+## Building the APK through GitHub (no PC)
 
-Kalau build gagal, buka run yang merah, salin pesan error dari langkah **Build debug APK**,
-lalu kirim ke Claude.
+1. Upload the whole content of this folder to a GitHub repository (branch `main`).
+2. Open the **Actions** tab. The **Build APK** workflow runs automatically (about 5 minutes).
+   You can also run it manually with **Run workflow**.
+3. When it turns green, open the **Releases** page of the repository. `app-debug.apk` is there.
+4. Download and install it on your phone. Android asks once for the "install from unknown sources" permission.
 
-## Membangun di Android Studio
+If the build fails, open the red run, copy the error message from the **Build debug APK** step,
+and send it to Claude.
 
-Buka folder ini lewat **Open**, tunggu Gradle sync, lalu **Run**.
+## Building in Android Studio
+
+Open this folder with **Open**, wait for the Gradle sync, then **Run**.
