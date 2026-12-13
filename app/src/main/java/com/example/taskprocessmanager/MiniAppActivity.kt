@@ -62,6 +62,10 @@ class MiniAppActivity : ComponentActivity() {
 
     @Volatile private var trusted = true
     private var dialogShowing = false
+    private val legacySeen = HashSet<String>()
+    // Dialog buatan halaman (TPM.RunDialogs): satu dalam satu waktu, dengan jeda wajib antar dialog
+    @Volatile private var pageDlgShowing = false
+    @Volatile private var pageDlgLastClose = 0L
     private val deniedHosts = HashSet<String>()
     private val deniedTypes = HashSet<String>()
     private val media = java.util.concurrent.ConcurrentHashMap<Int, Uri>()
@@ -329,7 +333,12 @@ if(s){window.scrollTo(s.x,s.y);window.__tpmPip=null}})()"""
                     toastRes(R.string.dl_blocked_host)
                     return
                 }
-                val ck = android.webkit.CookieManager.getInstance().getCookie(url)
+                val ck = try {
+                    (if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) web?.let { WebViewCompat.getProfile(it).cookieManager } else null)
+                        ?.getCookie(url) ?: android.webkit.CookieManager.getInstance().getCookie(url)
+                } catch (e: Throwable) {
+                    android.webkit.CookieManager.getInstance().getCookie(url)
+                }
                 val ref = web?.url?.takeIf { it.startsWith("https://") && !it.contains(localHost) }
                 val agent = ua ?: web?.settings?.userAgentString
                 Thread {
@@ -437,6 +446,19 @@ if(s){window.scrollTo(s.x,s.y);window.__tpmPip=null}})()"""
             }
             val wv = WebView(this)
             web = wv
+            // Data web terpisah per Mini Aplikasi (cookie, localStorage, IndexedDB): satu profil WebView per aplikasi
+            try {
+                if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
+                    val pn = "mini_" + code.lowercase().filter { it.isLetterOrDigit() }
+                    androidx.webkit.ProfileStore.getInstance().getOrCreateProfile(pn)
+                    WebViewCompat.setProfile(wv, pn)
+                    MiniEvents.minor(code, "Profil web terpisah dipakai: $pn")
+                } else {
+                    MiniEvents.minor(code, "Profil web terpisah tidak didukung WebView ini; memakai penyimpanan bersama")
+                }
+            } catch (e: Throwable) {
+                MiniEvents.minor(code, "Profil web terpisah gagal dipasang: ${e.message}")
+            }
             wv.settings.apply {
                 javaScriptEnabled = true
                 domStorageEnabled = true
@@ -499,6 +521,7 @@ if(s){window.scrollTo(s.x,s.y);window.__tpmPip=null}})()"""
                     u.host.equals(allowedHost(), ignoreCase = true)
 
                 override fun onPageFinished(view: WebView, url: String?) {
+                    if (trusted) view.evaluateJavascript(LegacyBridge.script(), null)
                     val u = url?.let { Uri.parse(it) }
                     if (u != null && sessionBegan) {
                         if (isAllowedExternal(u)) MiniSession.setUrl(code, url) else if (isLocal(u)) MiniSession.setUrl(code, "")
@@ -518,6 +541,7 @@ if(s){window.scrollTo(s.x,s.y);window.__tpmPip=null}})()"""
                 override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
                     inboxStamp = 0L
                     trusted = url == null || isLocal(Uri.parse(url))
+                    if (trusted) view.evaluateJavascript(LegacyBridge.script(), null)
                 }
 
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
@@ -645,7 +669,7 @@ if(s){window.scrollTo(s.x,s.y);window.__tpmPip=null}})()"""
                     "(function(){if(window.__tpmAC)return;window.__tpmAC=1;['AudioContext','webkitAudioContext'].forEach(function(n){var O=window[n];if(!O)return;" +
                         "var W=function(o){var p=o||{};if(p.latencyHint===undefined){p=Object.assign({},p,{latencyHint:'playback'})}return new O(p)};" +
                         "W.prototype=O.prototype;try{Object.defineProperty(W,'name',{value:O.name})}catch(e){}window[n]=W})})();"
-                else "")
+                else "") + LegacyBridge.script()
             try {
                 if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
                     WebViewCompat.addDocumentStartJavaScript(wv, msScript, setOf("*"))
@@ -929,6 +953,87 @@ if(s){window.scrollTo(s.x,s.y);window.__tpmPip=null}})()"""
             return a.toString()
         }
 
+        // ---- Jembatan dialog ----
+        private var dlgSpec: JSONObject? = null
+        private var dlgSpecAt = 0L
+        private var dlgIcon = 0
+        private var dlgWait = 5
+
+        /** Versi jembatan, untuk memeriksa fitur yang tersedia. */
+        @JavascriptInterface
+        fun api(): Int = LegacyBridge.API_LEVEL
+
+        /** Dicatat bila halaman memakai nama lama (lihat LegacyBridge). */
+        @JavascriptInterface
+        fun LegacyUsed(old: String, new: String) {
+            if (trusted && old.length <= 64 && new.length <= 64 && legacySeen.add(old)) {
+                MiniEvents.minor(code, "Memakai nama lama TPM.$old; sebaiknya TPM.$new")
+            }
+        }
+
+        /** Isi dialog (JSON) dari pembungkus TPM.DialogContent. */
+        @JavascriptInterface
+        fun DialogContentRaw(json: String): Boolean = try {
+            if (!trusted || json.length > 40_000) false
+            else { dlgSpec = MiniDialog.sanitize(JSONObject(json)); dlgSpecAt = System.currentTimeMillis(); true }
+        } catch (e: Exception) {
+            false
+        }
+
+        /** Ikon dialog: 0 tanpa ikon, 1..25 bawaan, 26..35 tambahan dari aplikasi. */
+        @JavascriptInterface
+        fun DialogIcons(id: Int): Boolean {
+            if (!trusted) return false
+            dlgIcon = if (id in 0..MiniDialog.CUSTOM_MAX) id else 0
+            return true
+        }
+
+        /** Jeda wajib setelah satu dialog ditutup, dalam detik. TPM menjaga batas bawah dan atas. */
+        @JavascriptInterface
+        fun WaitTaskDialogs(seconds: Int): Boolean {
+            if (!trusted) return false
+            dlgWait = seconds.coerceIn(DLG_MIN_WAIT, DLG_MAX_WAIT)
+            return true
+        }
+
+        /** Tampilkan dialog. Mengembalikan JSON status segera; hasil dialog dikirim lewat window.__tpmDlgDone(id, hasil). */
+        @JavascriptInterface
+        fun DialogRunRaw(rid: String): String {
+            fun no(why: String, extra: JSONObject? = null): String {
+                MiniEvents.minor(code, "Dialog ditolak: $why")
+                return (extra ?: JSONObject()).put("ditolak", why).toString()
+            }
+            if (!trusted) return no("tidak diizinkan")
+            if (rid.length > 40) return no("galat")
+            val spec = dlgSpec
+            if (spec == null || System.currentTimeMillis() - dlgSpecAt > 60_000L) { dlgSpec = null; return no("kosong") }
+            if (pageDlgShowing || dialogShowing) return no("sedang tampil")
+            if (!lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) return no("tidak tampil")
+            val wait = maxOf(DLG_MIN_WAIT, dlgWait) * 1000L
+            val left = pageDlgLastClose + wait - System.currentTimeMillis()
+            if (left > 0) return no("menunggu", JSONObject().put("sisa", (left + 999) / 1000))
+            val icon = dlgIcon
+            dlgSpec = null
+            pageDlgShowing = true
+            runOnUiThread {
+                try {
+                    val custom = if (icon in MiniDialog.CUSTOM_MIN..MiniDialog.CUSTOM_MAX)
+                        spec.optJSONObject("ikon")?.optString(icon.toString(), "")?.let { MiniDialog.loadCustom(code, it) } else null
+                    MiniDialog.show(this@MiniAppActivity, appName, MiniApps.icon(applicationContext, code), spec, icon, custom) { r ->
+                        pageDlgShowing = false
+                        pageDlgLastClose = System.currentTimeMillis()
+                        MiniEvents.minor(code, "Dialog selesai (tombol ${r.optInt("tombol")})")
+                        web?.evaluateJavascript("window.__tpmDlgDone&&window.__tpmDlgDone(${JSONObject.quote(rid)},$r)", null)
+                    }
+                } catch (e: Throwable) {
+                    pageDlgShowing = false
+                    pageDlgLastClose = System.currentTimeMillis()
+                    web?.evaluateJavascript("window.__tpmDlgDone&&window.__tpmDlgDone(${JSONObject.quote(rid)},{\"ditolak\":\"galat\"})", null)
+                }
+            }
+            return JSONObject().put("ok", true).toString()
+        }
+
         /** Apakah izin ("Storage", "Media", "Internet") sudah diberikan. */
         @JavascriptInterface
         fun can(type: String): Boolean {
@@ -956,7 +1061,15 @@ if(s){window.scrollTo(s.x,s.y);window.__tpmPip=null}})()"""
                 val blocked = listOf(
                     File(AppFolders.root, ".lib32"), File(AppFolders.root, ".kamus"), File(AppFolders.root, ".downet"), AppFolders.appsData,
                 ).map { it.canonicalPath }
-                if (blocked.any { f.path == it || f.path.startsWith("$it/") }) null else f
+                if (blocked.any { f.path == it || f.path.startsWith("$it/") }) return null
+                // Folder unduhan: hanya subfolder milik aplikasi ini yang boleh dibaca
+                val files = Downloader.dest.canonicalFile.path
+                if (f.path == files) return null
+                if (f.path.startsWith("$files/")) {
+                    val own = File(files, code.filter { it.isLetterOrDigit() }).path
+                    if (!(f.path == own || f.path.startsWith("$own/"))) return null
+                }
+                f
             } catch (e: Exception) {
                 null
             }
@@ -1196,6 +1309,9 @@ if(s){window.scrollTo(s.x,s.y);window.__tpmPip=null}})()"""
     }
 
     companion object {
+        const val DLG_MIN_WAIT = 3
+        const val DLG_MAX_WAIT = 60
+
         private const val DL_BLOB_MAX = 20L * 1024 * 1024
     }
 }

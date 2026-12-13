@@ -406,8 +406,11 @@ object Downloader {
     private fun finalizeFile(ctx: Context, dir: File, info: JSONObject, file: File, expected: Long): File {
         if (expected > 0 && file.length() != expected) throw FatalDl("ukuran tidak cocok")
         if (file.length() > MAX_FILE) throw FatalDl("terlalu besar")
-        if (!AppFolders.ensure(dest)) throw FatalDl("folder tujuan tidak bisa dibuat")
-        val target = uniqueTarget(dest, cleanName(info.optString("name")))
+        // Tiap Mini Aplikasi punya subfolder sendiri: Files/<Kode>/ (aplikasi lain tidak bisa membacanya)
+        val owner = info.optString("code").filter { it.isLetterOrDigit() }
+        val outDir = if (owner.isNotEmpty()) File(dest, owner) else dest
+        if (!AppFolders.ensure(outDir)) throw FatalDl("folder tujuan tidak bisa dibuat")
+        val target = uniqueTarget(outDir, cleanName(info.optString("name")))
         if (!file.renameTo(target)) {
             file.copyTo(target)
             file.delete()

@@ -186,6 +186,7 @@
     <string name="opt_set_audioweb">Web audio: %s</string>
     <string name="opt_audioweb_normal">Normal</string>
     <string name="opt_audioweb_low">Low latency</string>
+    <string name="dlg_from">From: %1$s</string>
     <string name="opt_reload_needed">Reload the app (Options &gt; Reload) to apply.</string>
     <string name="sess_q">This app was shut down improperly. Restore the previous session?</string>
     <string name="sess_yes">Restore</string>
