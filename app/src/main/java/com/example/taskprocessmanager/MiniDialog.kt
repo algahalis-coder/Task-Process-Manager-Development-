@@ -31,7 +31,7 @@ object MiniDialog {
     const val BUILTIN_MAX = 25
     const val CUSTOM_MIN = 26
     const val CUSTOM_MAX = 35
-    const val MAX_TITLE = 80
+    const val MAX_TITLE = 40
     const val MAX_MSG = 600
     const val MAX_BTN = 3
     const val MAX_BTN_LABEL = 20
@@ -77,7 +77,8 @@ object MiniDialog {
     /** Rapikan dan batasi isi dari halaman. */
     fun sanitize(raw: JSONObject): JSONObject {
         val o = JSONObject()
-        o.put("judul", raw.optString("judul", "").take(MAX_TITLE))
+        // " - " dipakai TPM sebagai pemisah ke nama aplikasi; di judul dari halaman diganti agar nama palsu tidak bisa disusun
+        o.put("judul", raw.optString("judul", "").replace(Regex("\\s*[\\r\\n]+\\s*"), " ").replace(Regex("\\s[-\u2010-\u2015\\u2212]\\s"), " \u2013 ").trim().take(MAX_TITLE))
         o.put("isi", raw.optString("isi", "").take(MAX_MSG))
         val btn = JSONArray()
         val src = raw.optJSONArray("tombol")
@@ -106,14 +107,21 @@ object MiniDialog {
         val root = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(act, 24), dp(act, 18), dp(act, 24), dp(act, 4)) }
         val sc = act.resources.configuration.fontScale
 
-        // Label asal: selalu ada
-        val from = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        if (appIcon != null) from.addView(ImageView(act).apply { setImageBitmap(appIcon) }, LinearLayout.LayoutParams(dp(act, 16), dp(act, 16)).apply { rightMargin = dp(act, 6) })
-        from.addView(TextView(act).apply {
-            text = act.getString(R.string.dlg_from, appName.take(40)); textSize = 12f; setTextColor(Color.GRAY); maxLines = 1
+        // Judul: "<Judul> - <Nama Mini Aplikasi>". Nama aplikasi diisi TPM, selalu di ujung dan tidak pernah terpotong oleh judul.
+        val head = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        if (appIcon != null) head.addView(ImageView(act).apply { setImageBitmap(appIcon) }, LinearLayout.LayoutParams(dp(act, 22), dp(act, 22)).apply { rightMargin = dp(act, 8) })
+        val judul = spec.optString("judul")
+        if (judul.isNotBlank()) {
+            head.addView(TextView(act).apply {
+                text = "$judul -"; textSize = 18f; typeface = Typeface.DEFAULT_BOLD; maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            }, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(act, 5) })
+        }
+        head.addView(TextView(act).apply {
+            text = appName.take(30); textSize = 18f; typeface = Typeface.DEFAULT_BOLD; maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
-        })
-        root.addView(from)
+        }, if (judul.isBlank()) LinearLayout.LayoutParams(0, -2, 1f) else LinearLayout.LayoutParams(-2, -2))
+        root.addView(head)
 
         // Ikon
         val iconView = ImageView(act)
@@ -130,10 +138,6 @@ object MiniDialog {
         }
         if (hasIcon) root.addView(iconView, LinearLayout.LayoutParams(dp(act, 48), dp(act, 48)).apply { topMargin = dp(act, 12) })
 
-        val title = spec.optString("judul")
-        if (title.isNotBlank()) root.addView(TextView(act).apply {
-            text = title; textSize = 19f; typeface = Typeface.DEFAULT_BOLD
-        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(act, 10) })
         val msg = spec.optString("isi")
         if (msg.isNotBlank()) root.addView(TextView(act).apply { text = msg; textSize = 14f },
             LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(act, 6) })
