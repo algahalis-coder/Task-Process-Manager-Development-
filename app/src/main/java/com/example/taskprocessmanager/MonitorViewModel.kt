@@ -403,6 +403,7 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
                 if (lastCpuTotal >= 0 && total > lastCpuTotal) {
                     val pct = ((busy - lastCpuBusy).toFloat() / (total - lastCpuTotal) * 100f)
                         .coerceIn(0f, 100f)
+                    SysInfo.writeCpu(getApplication<Application>(), pct)
                     _state.update {
                         it.copy(
                             totalCpu = pct,

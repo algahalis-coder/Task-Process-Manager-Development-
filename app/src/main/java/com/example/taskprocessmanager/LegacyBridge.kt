@@ -6,7 +6,7 @@ package com.example.taskprocessmanager
  * API_LEVEL naik setiap ada tambahan atau perubahan jembatan; halaman bisa membacanya lewat TPM.api().
  */
 object LegacyBridge {
-    const val API_LEVEL = 2
+    const val API_LEVEL = 3
 
     /** nama lama -> nama baru */
     val ALIASES: Map<String, String> = mapOf(
@@ -28,6 +28,12 @@ object LegacyBridge {
         sb.append("var P=window.__tpmDlgP||(window.__tpmDlgP={}),c=0;window.__tpmDlgDone=function(i,r){var f=P[i];if(f){delete P[i];f(r)}};")
         sb.append("T.DialogContent=function(o){try{return T.DialogContentRaw(typeof o==='string'?o:JSON.stringify(o||{}))}catch(e){return false}};")
         sb.append("T.RunDialogs=function(){return new Promise(function(res){var id=Date.now().toString(36)+(++c);P[id]=res;var r;try{r=JSON.parse(T.DialogRunRaw(id))}catch(e){r={ditolak:'galat'}}if(!r.ok){delete P[id];res(r)}})};")
+        // baca info sistem: dua langkah (SendRequestRead -> ReceiveRead) dan jalan pintas satu jenis
+        sb.append("var RP={},rc=0;window.__tpmReadDone=function(i,d){var f=RP[i];if(f){delete RP[i];f(d)}};")
+        sb.append("T.SendRequestRead=function(l){try{return JSON.parse(T.ReadRequestRaw(JSON.stringify(l||[])))}catch(e){return {ditolak:'galat'}}};")
+        sb.append("T.ReceiveRead=function(){return new Promise(function(res){var id=Date.now().toString(36)+(++rc);var r;try{r=JSON.parse(T.ReadReceiveRaw(id))}catch(e){r={ditolak:'galat'}}if(r.ok&&r.data)res(r.data);else if(r.ok&&r.menunggu)RP[id]=res;else res(r)})};")
+        sb.append("['Memory','CPU','Network'].forEach(function(k){var key=k.toLowerCase();T['Read'+k]=function(){var r;try{r=JSON.parse(T.ReadRequestRaw(JSON.stringify([key])))}catch(e){return Promise.resolve({ditolak:'galat'})}if(!r.ok)return Promise.resolve(r);return T.ReceiveRead().then(function(d){return d&&d[key]!==undefined?d[key]:d})}});")
+        sb.append("T.ReadLogShow=function(t,f,l){try{return Promise.resolve(JSON.parse(T.ReadLogShowRaw(String(t||''),String(f||'semua'),(l|0)||200)))}catch(e){return Promise.resolve({ditolak:'galat'})}};")
         sb.append("})();")
         return sb.toString()
     }

@@ -153,6 +153,8 @@
     <string name="mini_perm_notify">Menampilkan notifikasi</string>
     <string name="mini_perm_notify_q">Izinkan %1$s menampilkan notifikasi? Nama aplikasinya selalu tampil di notifikasi.</string>
     <string name="mini_perm_notify_sticky">Notifikasi menetap</string>
+    <string name="mini_perm_sysinfo">Info sistem (total memori, CPU, jaringan)</string>
+    <string name="mini_perm_sysinfo_q">Izinkan %1$s membaca angka total memori, CPU, dan jaringan HP? Tidak ada nama aplikasi atau data per aplikasi yang dibagikan.</string>
     <string name="mini_perm_notify_sticky_q">Izinkan %1$s menaruh notifikasi yang tidak bisa disapu selama aplikasi berjalan? Selalu ada tombol Hentikan, dan hilang saat aplikasi ditutup.</string>
     <string name="notif_ch_normal">Notifikasi</string>
     <string name="notif_ch_silent">Senyap</string>

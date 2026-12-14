@@ -280,6 +280,7 @@ private fun PermDialog(
                                 PermStore.DOWNLOAD -> stringResource(R.string.mini_perm_download)
                                 PermStore.NOTIFY -> stringResource(R.string.mini_perm_notify)
                                 PermStore.NOTIFY_STICKY -> stringResource(R.string.mini_perm_notify_sticky)
+                                PermStore.SYSINFO -> stringResource(R.string.mini_perm_sysinfo)
                                 else -> stringResource(R.string.mini_perm_media)
                             },
                             modifier = Modifier.weight(1f),

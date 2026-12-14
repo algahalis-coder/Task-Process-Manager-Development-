@@ -244,6 +244,7 @@ class MiniOptions(private val act: Activity, private val code: String, private v
                 PermStore.DOWNLOAD -> act.getString(R.string.mini_perm_download)
                 PermStore.NOTIFY -> act.getString(R.string.mini_perm_notify)
                 PermStore.NOTIFY_STICKY -> act.getString(R.string.mini_perm_notify_sticky)
+                PermStore.SYSINFO -> act.getString(R.string.mini_perm_sysinfo)
                 else -> act.getString(R.string.mini_perm_media)
             }
             act.getString(R.string.opt_perm_item, name) as CharSequence

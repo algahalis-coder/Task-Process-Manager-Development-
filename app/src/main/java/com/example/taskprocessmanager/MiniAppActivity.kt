@@ -808,6 +808,7 @@ if(s){window.scrollTo(s.x,s.y);window.__tpmPip=null}})()"""
                 PermStore.DOWNLOAD -> getString(R.string.mini_perm_download_q, appName)
                 PermStore.NOTIFY -> getString(R.string.mini_perm_notify_q, appName)
                 PermStore.NOTIFY_STICKY -> getString(R.string.mini_perm_notify_sticky_q, appName)
+                PermStore.SYSINFO -> getString(R.string.mini_perm_sysinfo_q, appName)
                 else -> getString(R.string.mini_perm_media_q, appName)
             }
             if (type == PermStore.STORAGE && PermStore.get(code, PermStore.INTERNET) != null) {
@@ -1283,17 +1284,96 @@ if(s){window.scrollTo(s.x,s.y);window.__tpmPip=null}})()"""
         @JavascriptInterface
         fun RuntimeServiceParentMain(): String = if (trusted) MiniRuntime.main(applicationContext) else "{}"
 
-        /** Kejadian milik aplikasi ini (satu-satunya jalan membaca Events). filter: besar | kecil | semua; maks 500 baris. */
-        @JavascriptInterface
-        fun RuntimeServiceMainEvents(filter: String, limit: Int): String {
+        private fun eventsJson(filter: String, limit: Int, contains: String?): String {
             val a = JSONArray()
             if (!trusted) return a.toString()
             val f = filter.lowercase()
             MiniEvents.read(code)
                 .filter { f == "semua" || f == "all" || (f == "besar" && it.major) || (f == "kecil" && !it.major) || (f != "besar" && f != "kecil") }
+                .filter { contains == null || it.msg.contains(contains, ignoreCase = true) }
                 .take(limit.coerceIn(1, 500))
                 .forEach { a.put(JSONObject().put("day", it.day).put("time", it.time).put("major", it.major).put("msg", it.msg)) }
             return a.toString()
+        }
+
+        /** Nama lama; dipertahankan (Legacy Bridge). Sebaiknya TPM.ReadLogShow("Events"). */
+        @JavascriptInterface
+        fun RuntimeServiceMainEvents(filter: String, limit: Int): String {
+            if (trusted && legacySeen.add("RuntimeServiceMainEvents")) MiniEvents.minor(code, "Memakai nama lama TPM.RuntimeServiceMainEvents; sebaiknya TPM.ReadLogShow(\"Events\")")
+            return eventsJson(filter, limit, null)
+        }
+
+        /** Baca log milik aplikasi ini. Hanya jenis yang ada di daftar putih; selain itu Access Denied. */
+        @JavascriptInterface
+        fun ReadLogShowRaw(type: String, filter: String, limit: Int): String {
+            if (!trusted) return JSONObject().put("ditolak", "Access Denied").toString()
+            return when (type.trim().lowercase()) {
+                "events" -> eventsJson(filter, limit, null)
+                "unduhan" -> eventsJson(filter, limit, "unduhan")
+                "notifikasi" -> eventsJson(filter, limit, "notifikasi")
+                else -> {
+                    MiniEvents.minor(code, "Access Denied: ReadLogShow(${type.take(40)})")
+                    JSONObject().put("ditolak", "Access Denied").toString()
+                }
+            }
+        }
+
+        // ---- Baca info sistem (angka total, tanpa nama aplikasi) ----
+        @Volatile private var rdBusy = false
+        @Volatile private var rdResult: JSONObject? = null
+        @Volatile private var rdAt = 0L
+        @Volatile private var rdLast = 0L
+        @Volatile private var rdWaiter: String? = null
+
+        @JavascriptInterface
+        fun ReadRequestRaw(listJson: String): String {
+            fun no(why: String) = JSONObject().put("ditolak", why).toString()
+            if (!trusted) return no("tidak diizinkan")
+            val kinds = try {
+                val a = JSONArray(listJson)
+                (0 until minOf(a.length(), 6)).map { a.optString(it, "").lowercase() }.filter { it in setOf("memory", "cpu", "network") }.distinct()
+            } catch (e: Exception) {
+                emptyList()
+            }
+            if (kinds.isEmpty()) return no("jenis")
+            if (PermStore.get(code, PermStore.SYSINFO) == null) { askType(PermStore.SYSINFO); return no("izin") }
+            val now = System.currentTimeMillis()
+            if (rdBusy) return no("sedang berjalan")
+            if (now - rdLast < 500) return no("menunggu")
+            rdLast = now
+            rdBusy = true
+            rdResult = null
+            rdAt = now
+            val ctx = applicationContext
+            Thread {
+                val o = JSONObject()
+                try {
+                    if ("memory" in kinds) o.put("memory", SysInfo.memory(ctx))
+                    if ("cpu" in kinds) o.put("cpu", SysInfo.cpu(ctx))
+                    if ("network" in kinds) o.put("network", SysInfo.network())
+                } catch (e: Throwable) {
+                    o.put("galat", e.message ?: "gagal")
+                }
+                rdResult = o
+                rdBusy = false
+                val w = rdWaiter
+                if (w != null) {
+                    rdWaiter = null
+                    rdResult = null
+                    runOnUiThread { web?.evaluateJavascript("window.__tpmReadDone&&window.__tpmReadDone(${JSONObject.quote(w)},$o)", null) }
+                }
+            }.start()
+            return JSONObject().put("ok", true).toString()
+        }
+
+        @JavascriptInterface
+        fun ReadReceiveRaw(rid: String): String {
+            if (!trusted || rid.length > 40) return JSONObject().put("ditolak", "tidak diizinkan").toString()
+            if (rdBusy) { rdWaiter = rid; return JSONObject().put("ok", true).put("menunggu", true).toString() }
+            val r = rdResult
+            if (r == null || System.currentTimeMillis() - rdAt > 30_000L) { rdResult = null; return JSONObject().put("ditolak", "kosong").toString() }
+            rdResult = null
+            return JSONObject().put("ok", true).put("data", r).toString()
         }
 
         /** Buka pemilih foto/video; hasil lewat event 'tpmmedia' berisi [{url, type}]. */

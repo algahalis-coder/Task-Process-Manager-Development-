@@ -153,6 +153,8 @@
     <string name="mini_perm_notify">Show notifications</string>
     <string name="mini_perm_notify_q">Allow %1$s to show notifications? Its name is always shown on them.</string>
     <string name="mini_perm_notify_sticky">Persistent notification</string>
+    <string name="mini_perm_sysinfo">System info (memory, CPU, network totals)</string>
+    <string name="mini_perm_sysinfo_q">Allow %1$s to read total phone memory, CPU and network numbers? No app names or per-app data are shared.</string>
     <string name="mini_perm_notify_sticky_q">Allow %1$s to keep a notification that cannot be swiped away while it runs? It always has a Stop button and disappears when the app closes.</string>
     <string name="notif_ch_normal">Notifications</string>
     <string name="notif_ch_silent">Silent</string>
