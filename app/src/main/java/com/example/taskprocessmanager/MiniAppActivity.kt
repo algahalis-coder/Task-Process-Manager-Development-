@@ -62,6 +62,41 @@ class MiniAppActivity : ComponentActivity() {
 
     @Volatile private var trusted = true
     private var dialogShowing = false
+    private var game: MiniGame? = null
+    private var ui: MiniUi? = null
+
+    private fun gameObj(): MiniGame = game ?: MiniGame(
+        this,
+        { on, why ->
+            MiniEvents.minor(code, "Mode Game ${if (on) "aktif" else "berhenti"} ($why)")
+            web?.evaluateJavascript("window.dispatchEvent(new CustomEvent('tpmgame',{detail:{aktif:$on,sebab:'$why'}}))", null)
+        },
+        { applyKeepOn() },
+        { applyOrientation() },
+    ).also { game = it }
+
+    private fun uiObj(): MiniUi? = ui ?: rootView?.let { r ->
+        MiniUi(this, r, gear) { d ->
+            web?.evaluateJavascript("window.dispatchEvent(new CustomEvent('tpmui',{detail:$d}))", null)
+        }.also { ui = it }
+    }
+
+    private fun askExitGame() {
+        if (dialogShowing || pageDlgShowing) return
+        dialogShowing = true
+        val d = AlertDialog.Builder(this)
+            .setTitle(getString(R.string.game_exit_q, appName))
+            .setPositiveButton(R.string.game_exit_yes) { _, _ -> finish() }
+            .setNegativeButton(R.string.game_exit_no, null)
+            .create()
+        d.setOnDismissListener { dialogShowing = false }
+        d.show()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) game?.reapply()
+    }
     private val legacySeen = HashSet<String>()
     // Dialog buatan halaman (TPM.RunDialogs): satu dalam satu waktu, dengan jeda wajib antar dialog
     @Volatile private var pageDlgShowing = false
@@ -196,7 +231,8 @@ class MiniAppActivity : ComponentActivity() {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         pipChangeAt = android.os.SystemClock.uptimeMillis()
         gear?.visibility = if (isInPictureInPictureMode || customView != null) View.GONE else View.VISIBLE
-        if (isInPictureInPictureMode) options?.dismiss()
+        if (isInPictureInPictureMode) { options?.dismiss(); game?.stop("pip") }
+        ui?.setPip(isInPictureInPictureMode)
         val sc = scaleNow()
         TechLog.write("Aplikasi mini $code: PiP=$isInPictureInPictureMode video=$hasVideo skala=$sc semula=$lastScale")
         MiniEvents.major(code, "PiP ${if (isInPictureInPictureMode) "masuk" else "keluar"}: video=$hasVideo skala=$sc semula=$lastScale lebar=${web?.width} tinggi=${web?.height}")
@@ -618,6 +654,9 @@ if(s){window.scrollTo(s.x,s.y);window.__tpmPip=null}})()"""
                     }
                 }
                 override fun clearWebCache() { web?.clearCache(true); MiniEvents.minor(code, "Cache WebView dikosongkan") }
+                override fun gameBlocked() { game?.stop("diblokir") }
+                override fun uiState(): Int = ui?.takeIf { it.hasAny() }?.let { if (it.userHidden) 0 else 1 } ?: -1
+                override fun toggleUi() { ui?.let { it.setUserHidden(!it.userHidden) } }
                 override fun keepOnChanged() = applyKeepOn()
                 override fun orientChanged() = applyOrientation()
                 override fun pipPrefChanged() {
@@ -655,7 +694,9 @@ if(s){window.scrollTo(s.x,s.y);window.__tpmPip=null}})()"""
             updatePip()
             onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
                 override fun handleOnBackPressed() {
-                    if (customView != null) exitFullscreen() else if (wv.canGoBack()) wv.goBack() else finish()
+                    if (customView != null) exitFullscreen()
+                    else if (game?.let { it.active && it.confirmExit } == true) askExitGame()
+                    else if (wv.canGoBack()) wv.goBack() else finish()
                 }
             })
             // Catat fungsi tombol media (sebelumnya/selanjutnya) yang didaftarkan halaman lewat Media Session
@@ -903,6 +944,7 @@ if(s){window.scrollTo(s.x,s.y);window.__tpmPip=null}})()"""
     override fun onDestroy() {
         if (isFinishing && sessionBegan && code.isNotEmpty()) MiniSession.markClean(code)
         watchHandler.removeCallbacks(mediaPoll)
+        game?.stop("tutup", false)
         options?.dismiss()
         try { pipReceiver?.let { unregisterReceiver(it) } } catch (e: Exception) { }
         if (bg && code.isNotEmpty()) TechLog.write("Aplikasi mini $code ditutup (isFinishing=$isFinishing)")
@@ -1316,6 +1358,52 @@ if(s){window.scrollTo(s.x,s.y);window.__tpmPip=null}})()"""
                     JSONObject().put("ditolak", "Access Denied").toString()
                 }
             }
+        }
+
+        // ---- Mode Game dan UI di atas halaman ----
+        private fun <T> onUi(f: () -> T): T? {
+            val ft = java.util.concurrent.FutureTask(java.util.concurrent.Callable { f() })
+            runOnUiThread(ft)
+            return try { ft.get(2, java.util.concurrent.TimeUnit.SECONDS) } catch (e: Exception) { null }
+        }
+
+        @JavascriptInterface
+        fun StartGameModeRaw(json: String): String {
+            if (!trusted) return JSONObject().put("ditolak", "tidak diizinkan").toString()
+            if (MiniApps.prefStr(code, "gamemode", "allow") == "block") return JSONObject().put("ditolak", "diblokir").toString()
+            val o = try { JSONObject(json) } catch (e: Exception) { JSONObject() }
+            return (onUi { gameObj().start(o) } ?: JSONObject().put("ditolak", "galat")).toString()
+        }
+
+        @JavascriptInterface
+        fun EndGameModeRaw(): String {
+            if (!trusted) return JSONObject().put("ditolak", "tidak diizinkan").toString()
+            onUi { game?.stop("selesai") }
+            return JSONObject().put("ok", true).toString()
+        }
+
+        @JavascriptInterface
+        fun CreateUIRaw(json: String): String {
+            if (!trusted || json.length > 20_000) return JSONObject().put("ditolak", "tidak diizinkan").toString()
+            val arr = try { JSONArray(json) } catch (e: Exception) { return JSONObject().put("ditolak", "galat").toString() }
+            return (onUi { uiObj()?.create(arr) } ?: JSONObject().put("ditolak", "galat")).toString()
+        }
+
+        @JavascriptInterface
+        fun UpdateUIRaw(id: String, json: String): String {
+            if (!trusted) return JSONObject().put("ditolak", "tidak diizinkan").toString()
+            val o = try { JSONObject(json) } catch (e: Exception) { return JSONObject().put("ditolak", "galat").toString() }
+            return (onUi { ui?.update(id, o) } ?: JSONObject().put("ditolak", "tidak ada")).toString()
+        }
+
+        @JavascriptInterface
+        fun RemoveUI(id: String): Boolean = trusted && onUi { ui?.remove(id) ?: false } == true
+
+        @JavascriptInterface
+        fun ClearUI(): Boolean {
+            if (!trusted) return false
+            onUi { ui?.clear() }
+            return true
         }
 
         // ---- Baca info sistem (angka total, tanpa nama aplikasi) ----

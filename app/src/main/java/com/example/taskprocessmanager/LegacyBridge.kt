@@ -6,7 +6,7 @@ package com.example.taskprocessmanager
  * API_LEVEL naik setiap ada tambahan atau perubahan jembatan; halaman bisa membacanya lewat TPM.api().
  */
 object LegacyBridge {
-    const val API_LEVEL = 3
+    const val API_LEVEL = 4
 
     /** nama lama -> nama baru */
     val ALIASES: Map<String, String> = mapOf(
@@ -34,6 +34,11 @@ object LegacyBridge {
         sb.append("T.ReceiveRead=function(){return new Promise(function(res){var id=Date.now().toString(36)+(++rc);var r;try{r=JSON.parse(T.ReadReceiveRaw(id))}catch(e){r={ditolak:'galat'}}if(r.ok&&r.data)res(r.data);else if(r.ok&&r.menunggu)RP[id]=res;else res(r)})};")
         sb.append("['Memory','CPU','Network'].forEach(function(k){var key=k.toLowerCase();T['Read'+k]=function(){var r;try{r=JSON.parse(T.ReadRequestRaw(JSON.stringify([key])))}catch(e){return Promise.resolve({ditolak:'galat'})}if(!r.ok)return Promise.resolve(r);return T.ReceiveRead().then(function(d){return d&&d[key]!==undefined?d[key]:d})}});")
         sb.append("T.ReadLogShow=function(t,f,l){try{return Promise.resolve(JSON.parse(T.ReadLogShowRaw(String(t||''),String(f||'semua'),(l|0)||200)))}catch(e){return Promise.resolve({ditolak:'galat'})}};")
+        // Mode Game dan UI di atas halaman
+        sb.append("T.StartGameMode=function(o){try{return JSON.parse(T.StartGameModeRaw(JSON.stringify(o||{})))}catch(e){return {ditolak:'galat'}}};")
+        sb.append("T.EndGameMode=function(){try{return JSON.parse(T.EndGameModeRaw())}catch(e){return {ditolak:'galat'}}};")
+        sb.append("T.CreateUI=function(l){try{return JSON.parse(T.CreateUIRaw(JSON.stringify(l||[])))}catch(e){return {ditolak:'galat'}}};")
+        sb.append("T.UpdateUI=function(i,o){try{return JSON.parse(T.UpdateUIRaw(String(i),JSON.stringify(o||{})))}catch(e){return {ditolak:'galat'}}};")
         sb.append("})();")
         return sb.toString()
     }

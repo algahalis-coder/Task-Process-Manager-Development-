@@ -189,6 +189,14 @@
     <string name="opt_audioweb_normal">Normal</string>
     <string name="opt_audioweb_low">Low latency</string>
     <string name="dlg_from">From: %1$s</string>
+    <string name="opt_set_gamemode">Game mode: %s</string>
+    <string name="opt_gamemode_allow">Allowed</string>
+    <string name="opt_gamemode_block">Blocked</string>
+    <string name="opt_hide_ui">Hide app UI</string>
+    <string name="opt_show_ui">Show app UI</string>
+    <string name="game_exit_q">Leave %1$s?</string>
+    <string name="game_exit_yes">Leave</string>
+    <string name="game_exit_no">Stay</string>
     <string name="opt_reload_needed">Reload the app (Options &gt; Reload) to apply.</string>
     <string name="sess_q">This app was shut down improperly. Restore the previous session?</string>
     <string name="sess_yes">Restore</string>

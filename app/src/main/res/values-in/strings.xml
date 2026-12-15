@@ -189,6 +189,14 @@
     <string name="opt_audioweb_normal">Biasa</string>
     <string name="opt_audioweb_low">Latensi Rendah</string>
     <string name="dlg_from">Dari: %1$s</string>
+    <string name="opt_set_gamemode">Mode Game: %s</string>
+    <string name="opt_gamemode_allow">Diizinkan</string>
+    <string name="opt_gamemode_block">Diblokir</string>
+    <string name="opt_hide_ui">Sembunyikan UI aplikasi</string>
+    <string name="opt_show_ui">Tampilkan UI aplikasi</string>
+    <string name="game_exit_q">Keluar dari %1$s?</string>
+    <string name="game_exit_yes">Keluar</string>
+    <string name="game_exit_no">Tetap di sini</string>
     <string name="opt_reload_needed">Muat ulang aplikasi (Opsi &gt; Muat Ulang) agar berlaku.</string>
     <string name="sess_q">Aplikasi ini Dinonaktifkan Secara Tidak Benar, Pulihkan Sesi Sebelumnya?</string>
     <string name="sess_yes">Pulihkan</string>

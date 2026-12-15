@@ -77,6 +77,9 @@ class MiniOptions(private val act: Activity, private val code: String, private v
         fun orientChanged()
         fun pipPrefChanged()
         fun renamed()
+        fun gameBlocked()
+        fun uiState(): Int
+        fun toggleUi()
     }
 
     private var current: AlertDialog? = null
@@ -95,13 +98,16 @@ class MiniOptions(private val act: Activity, private val code: String, private v
 
     fun showMenu() {
         class Item(val icon: Int, val label: Int, val action: () -> Unit)
-        val items = listOf(
+        val items = mutableListOf(
             Item(R.drawable.ic_opt_pip, R.string.opt_pip) { actions.pip() },
             Item(R.drawable.ic_opt_refresh, R.string.opt_refresh) { actions.reload() },
             Item(R.drawable.ic_opt_manage, R.string.opt_manage_app) { showManageApp() },
             Item(R.drawable.ic_opt_sliders, R.string.opt_manage_settings) { showSettings() },
             Item(R.drawable.ic_opt_tpm, R.string.opt_open_tpm) { actions.openTpm() },
         )
+        // UI buatan halaman: selalu ada cara menyembunyikannya (pemulihan jika menghalangi layar)
+        val us = actions.uiState()
+        if (us >= 0) items.add(0, Item(R.drawable.ic_opt_sliders, if (us == 1) R.string.opt_hide_ui else R.string.opt_show_ui) { actions.toggleUi() })
         val list = LinearLayout(act).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(act.dp(8), act.dp(4), act.dp(8), act.dp(4))
@@ -276,12 +282,14 @@ class MiniOptions(private val act: Activity, private val code: String, private v
         val keep = MiniApps.prefBool(code, "keepOn", false)
         val orient = MiniApps.prefStr(code, "orient", "auto")
         val aw = MiniApps.prefStr(code, "audioweb", "normal")
+        val gm = MiniApps.prefStr(code, "gamemode", "allow")
         val labels = arrayOf<CharSequence>(
             act.getString(R.string.opt_set_bg, onOff(bg)),
             act.getString(R.string.opt_set_pip, onOff(pip)),
             act.getString(R.string.opt_set_keepon, onOff(keep)),
             act.getString(R.string.opt_set_orient, orientLabel(orient)),
             act.getString(R.string.opt_set_audioweb, act.getString(if (aw == "normal") R.string.opt_audioweb_normal else R.string.opt_audioweb_low)),
+            act.getString(R.string.opt_set_gamemode, act.getString(if (gm == "allow") R.string.opt_gamemode_allow else R.string.opt_gamemode_block)),
             act.getString(R.string.opt_rename),
         )
         show(
@@ -315,6 +323,11 @@ class MiniOptions(private val act: Activity, private val code: String, private v
                     4 -> {
                         MiniApps.setPrefStr(code, "audioweb", if (aw == "normal") "low" else "normal")
                         toast(R.string.opt_reload_needed)
+                        showSettings()
+                    }
+                    5 -> {
+                        MiniApps.setPrefStr(code, "gamemode", if (gm == "allow") "block" else "allow")
+                        if (gm == "allow") actions.gameBlocked()
                         showSettings()
                     }
                     else -> showRename()

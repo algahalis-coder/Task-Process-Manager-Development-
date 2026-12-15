@@ -48,6 +48,8 @@ object MiniDialog {
         R.drawable.dlg_ic_21, R.drawable.dlg_ic_22, R.drawable.dlg_ic_23, R.drawable.dlg_ic_24, R.drawable.dlg_ic_25,
     )
 
+    fun builtinRes(id: Int): Int = if (id in 1..BUILTIN_MAX) builtin[id] else 0
+
     /** Muat gambar ikon tambahan: berkas lokal paket aplikasi atau data:image kecil. Selain itu ditolak. */
     fun loadCustom(code: String, ref: String): Bitmap? {
         return try {
