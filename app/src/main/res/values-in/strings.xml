@@ -197,6 +197,17 @@
     <string name="game_exit_q">Keluar dari %1$s?</string>
     <string name="game_exit_yes">Keluar</string>
     <string name="game_exit_no">Tetap di sini</string>
+    <string name="lib_ask_title">Pasang pustaka</string>
+    <string name="lib_ask_msg">Ini memasang %1$s (%2$s) dari daftar resmi TPM. Memakai data internet.</string>
+    <string name="lib_ask_big">Ukuran besar.</string>
+    <string name="lib_yes">Pasang</string>
+    <string name="lib_no">Batal</string>
+    <string name="data_row">Data Aplikasi TPM</string>
+    <string name="data_readonly">Hanya baca. Isi yang sensitif disembunyikan.</string>
+    <string name="data_hidden">Isi disembunyikan (sensitif)</string>
+    <string name="data_hidden_tag">tersembunyi</string>
+    <string name="data_nopreview">Berkas ini tidak bisa dipratinjau</string>
+    <string name="data_truncated">(dipotong di 64 KB)</string>
     <string name="opt_reload_needed">Muat ulang aplikasi (Opsi &gt; Muat Ulang) agar berlaku.</string>
     <string name="sess_q">Aplikasi ini Dinonaktifkan Secara Tidak Benar, Pulihkan Sesi Sebelumnya?</string>
     <string name="sess_yes">Pulihkan</string>

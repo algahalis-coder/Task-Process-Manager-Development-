@@ -592,6 +592,8 @@ if(s){window.scrollTo(s.x,s.y);window.__tpmPip=null}})()"""
                     val u = request.url
                     if (u.scheme == "https" && u.host == localHost) {
                         val full = u.path.orEmpty()
+                        // Perpustakaan bersama (hanya baca), dilayani TPM dari data privatnya
+                        if (full.startsWith("/lib/")) return LibraryStore.serve(applicationContext, full.removePrefix("/lib/")) ?: notFound()
                         val prefix = "/html/$addr"
                         if (!full.startsWith("$prefix/")) return notFound()
                         val path = full.removePrefix(prefix)
@@ -1404,6 +1406,128 @@ if(s){window.scrollTo(s.x,s.y);window.__tpmPip=null}})()"""
             if (!trusted) return false
             onUi { ui?.clear() }
             return true
+        }
+
+        // ---- Perpustakaan bersama: hanya baca; pemasangan hanya dengan persetujuan pengguna ----
+        private fun libMissing(e: LibraryStore.Entry) = LibraryStore.closure(e).filter { !LibraryStore.isInstalled(applicationContext, it) }
+
+        private fun libLoad(spec: String, wantModel: Boolean): JSONObject {
+            if (!trusted) return JSONObject().put("ditolak", "tidak diizinkan")
+            val e = LibraryStore.find(spec) ?: return JSONObject().put("ada", false).put("alasan", "tidak ada di daftar")
+            if (wantModel && e.kind != "model") return JSONObject().put("ada", false).put("alasan", "bukan model")
+            val missing = libMissing(e)
+            if (missing.isNotEmpty()) {
+                return JSONObject().put("ada", false).put("alasan", "belum terpasang").put("bisaDipasang", true)
+                    .put("ukuran", missing.sumOf { it.size }).put("butuh", JSONArray(missing.map { it.name }))
+            }
+            val cl = LibraryStore.closure(e)
+            cl.forEach { LibraryStore.touch(applicationContext, it, code) }
+            val base = LibraryStore.baseUrl(localHost, e)
+            val files = JSONArray()
+            e.files.forEach { files.put(JSONObject().put("path", it.path).put("url", base + it.path)) }
+            val o = LibraryStore.statusJson(applicationContext, e).put("ada", true).put("url", base + e.main).put("berkas", files)
+            if (e.model != null) o.put("model", base + e.model)
+            return o
+        }
+
+        /** Daftar isi perpustakaan: [{nama, versi, jenis, judul, ukuran, terpasang, butuh}]. Hanya baca. */
+        @JavascriptInterface
+        fun ListLibraryRaw(): String = if (!trusted) "[]" else LibraryStore.list(applicationContext).toString()
+
+        /** Info satu item tanpa memuatnya. */
+        @JavascriptInterface
+        fun LibraryObjectRaw(spec: String): String {
+            if (!trusted) return JSONObject().put("ditolak", "tidak diizinkan").toString()
+            val e = LibraryStore.find(spec) ?: return JSONObject().put("ada", false).put("alasan", "tidak ada di daftar").toString()
+            val files = JSONArray()
+            e.files.forEach { files.put(JSONObject().put("path", it.path).put("ukuran", it.size)) }
+            return LibraryStore.statusJson(applicationContext, e).put("ada", true)
+                .put("bisaDipasang", libMissing(e).isNotEmpty()).put("utama", e.main).put("berkas", files).toString()
+        }
+
+        @JavascriptInterface
+        fun LoadLibraryObjectRaw(spec: String): String = libLoad(spec, false).toString()
+
+        @JavascriptInterface
+        fun LoadModelObjectRaw(spec: String): String = libLoad(spec, true).toString()
+
+        /** Skrip yang dibutuhkan sebuah item (urut) dan, bila ada, alamat modelnya. */
+        @JavascriptInterface
+        fun LibraryScriptModelRaw(spec: String): String {
+            val r = libLoad(spec, false)
+            if (!r.optBoolean("ada")) return r.toString()
+            val e = LibraryStore.find(spec) ?: return r.toString()
+            val sk = JSONArray()
+            LibraryStore.closure(e).filter { it.kind == "lib" || it.kind == "script" }
+                .forEach { sk.put(LibraryStore.baseUrl(localHost, it) + it.main) }
+            val o = JSONObject().put("ada", true).put("nama", e.name).put("versi", e.ver).put("skrip", sk)
+            r.optString("model").takeIf { it.isNotEmpty() }?.let { o.put("model", it) }
+            return o.toString()
+        }
+
+        @Volatile private var libBusy = false
+
+        /** Minta memasang item yang belum ada. Dialog persetujuan selalu muncul; hasil lewat window.__tpmLibDone(id, hasil). */
+        @JavascriptInterface
+        fun RequestLibraryObjectRaw(spec: String, rid: String): String {
+            fun no(why: String, extra: JSONObject? = null): String {
+                MiniEvents.minor(code, "Library ditolak: $why")
+                return (extra ?: JSONObject()).put("ditolak", why).toString()
+            }
+            if (!trusted) return no("tidak diizinkan")
+            if (rid.length > 40) return no("galat")
+            val e = LibraryStore.find(spec) ?: return no("tidak ada di daftar")
+            val missing = libMissing(e)
+            if (missing.isEmpty()) return JSONObject().put("ok", true).put("selesai", true).toString()
+            if (libBusy) return no("sedang memasang")
+            if (pageDlgShowing || dialogShowing) return no("sedang tampil")
+            if (!lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) return no("tidak tampil")
+            val left = pageDlgLastClose + maxOf(DLG_MIN_WAIT, dlgWait) * 1000L - System.currentTimeMillis()
+            if (left > 0) return no("menunggu", JSONObject().put("sisa", (left + 999) / 1000))
+            val size = missing.sumOf { it.size }
+            val sizeTxt = android.text.format.Formatter.formatShortFileSize(applicationContext, size)
+            var msg = getString(R.string.lib_ask_msg, missing.joinToString { it.title }, sizeTxt)
+            if (size > LibraryStore.BIG) msg += "\n" + getString(R.string.lib_ask_big)
+            val dspec = MiniDialog.sanitize(
+                JSONObject().put("judul", getString(R.string.lib_ask_title)).put("isi", msg)
+                    .put("tombol", JSONArray().put(getString(R.string.lib_yes)).put(getString(R.string.lib_no))),
+            )
+            pageDlgShowing = true
+            runOnUiThread {
+                try {
+                    MiniDialog.show(this@MiniAppActivity, appName, MiniApps.icon(applicationContext, code), dspec, 0, null) { r ->
+                        pageDlgShowing = false
+                        pageDlgLastClose = System.currentTimeMillis()
+                        if (r.optInt("tombol", -1) != 0) {
+                            MiniEvents.minor(code, "Library: pemasangan ${e.key} dibatalkan pengguna")
+                            web?.evaluateJavascript("window.__tpmLibDone&&window.__tpmLibDone(${JSONObject.quote(rid)},{\"ada\":false,\"ditolak\":\"dibatalkan\"})", null)
+                            return@show
+                        }
+                        libBusy = true
+                        MiniEvents.major(code, "Library: memasang ${e.key} (disetujui pengguna)")
+                        val ctx = applicationContext
+                        Thread {
+                            val res = LibraryStore.install(ctx, e) { pct ->
+                                runOnUiThread {
+                                    web?.evaluateJavascript("window.dispatchEvent(new CustomEvent('tpmlib',{detail:{nama:${JSONObject.quote(e.name)},status:'mengunduh',persen:$pct}}))", null)
+                                }
+                            }
+                            libBusy = false
+                            MiniEvents.major(code, "Library: ${e.key} " + (if (res.ok) "terpasang" else "gagal (${res.why})"))
+                            val out = if (res.ok) libLoad(spec, false) else JSONObject().put("ada", false).put("gagal", res.why)
+                            runOnUiThread {
+                                web?.evaluateJavascript("window.dispatchEvent(new CustomEvent('tpmlib',{detail:{nama:${JSONObject.quote(e.name)},status:'${if (res.ok) "siap" else "gagal"}',persen:${if (res.ok) 100 else 0}}}))", null)
+                                web?.evaluateJavascript("window.__tpmLibDone&&window.__tpmLibDone(${JSONObject.quote(rid)},$out)", null)
+                            }
+                        }.start()
+                    }
+                } catch (t: Throwable) {
+                    pageDlgShowing = false
+                    pageDlgLastClose = System.currentTimeMillis()
+                    web?.evaluateJavascript("window.__tpmLibDone&&window.__tpmLibDone(${JSONObject.quote(rid)},{\"ditolak\":\"galat\"})", null)
+                }
+            }
+            return JSONObject().put("ok", true).toString()
         }
 
         // ---- Baca info sistem (angka total, tanpa nama aplikasi) ----

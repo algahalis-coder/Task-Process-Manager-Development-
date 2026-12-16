@@ -291,8 +291,14 @@ private fun FolderBrowser(ui: UiState) {
     var path by remember { mutableStateOf<String?>(null) } // null = daftar awal
     var error by remember { mutableStateOf<String?>(null) }
     var addr by remember(path) { mutableStateOf(displayPath(path)) }
+    var dataRel by remember { mutableStateOf<String?>(null) } // non-null = sedang di /data.app/view/
 
     fun go() {
+        if (addr.trim().startsWith(DataView.ADDR)) {
+            val r = DataView.relOf(ctx, addr)
+            if (r != null) { dataRel = r; error = null } else error = ctx.getString(R.string.nt_path_invalid, addr.trim())
+            return
+        }
         when (val n = resolve(addr)) {
             Nav.Home -> { path = null; error = null }
             is Nav.Dir -> { path = n.path; error = null }
@@ -305,6 +311,12 @@ private fun FolderBrowser(ui: UiState) {
         if (!openInFileManager(ctx, rel)) {
             Toast.makeText(ctx, ctx.getString(R.string.nt_fm_failed), Toast.LENGTH_LONG).show()
         }
+    }
+
+    val dr = dataRel
+    if (dr != null) {
+        DataBrowser(dr, onHome = { dataRel = null; path = null; error = null })
+        return
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -353,6 +365,14 @@ private fun FolderBrowser(ui: UiState) {
                 subtitle = "/.",
                 onClick = { path = ROOT },
                 onOpenInFm = { openFm(ROOT) },
+            )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            EntryRow(
+                iconRes = R.drawable.ic_folder,
+                title = stringResource(R.string.data_row),
+                subtitle = "${DataView.ADDR}/",
+                onClick = { dataRel = "" },
+                onOpenInFm = null,
             )
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         } else if (!ui.logPermission) {
@@ -544,4 +564,116 @@ private fun EntryRow(
             }
         }
     }
+}
+
+
+/** Penjelajah data privat TPM (/data.app/view/): hanya baca; isi sensitif disembunyikan. */
+@Composable
+private fun DataBrowser(startRel: String, onHome: () -> Unit) {
+    val ctx = LocalContext.current
+    var rel by remember { mutableStateOf(startRel) }
+    var addr by remember(rel) { mutableStateOf(DataView.display(rel)) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var preview by remember { mutableStateOf<Triple<String, String, Boolean>?>(null) }
+
+    fun go() {
+        val t = addr.trim()
+        if (t == "/" || t.isEmpty()) { onHome(); return }
+        val r = DataView.relOf(ctx, t)
+        if (r != null) { rel = r; error = null } else error = ctx.getString(R.string.nt_path_invalid, t)
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            OutlinedButton(onClick = { error = null; if (rel.isEmpty()) onHome() else rel = DataView.parent(rel) }) {
+                Text(stringResource(R.string.nt_up))
+            }
+            OutlinedTextField(
+                value = addr,
+                onValueChange = { addr = it },
+                singleLine = true,
+                label = { Text(stringResource(R.string.nt_addr_label)) },
+                isError = error != null,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                keyboardActions = KeyboardActions(onGo = { go() }),
+                modifier = Modifier.weight(1f),
+            )
+        }
+        error?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp))
+        }
+        Text(
+            stringResource(R.string.data_readonly),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+        )
+        HorizontalDivider(Modifier.padding(top = 4.dp))
+
+        val entries by produceState<List<DataView.Entry>?>(null, rel) {
+            value = null
+            value = withContext(Dispatchers.IO) { DataView.list(ctx, rel) }
+        }
+        val l = entries
+        when {
+            l == null -> Text(stringResource(R.string.loading_data), modifier = Modifier.padding(16.dp))
+            l.isEmpty() -> Text(stringResource(R.string.nt_empty), modifier = Modifier.padding(16.dp))
+            else -> {
+                val df = remember { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT) }
+                LazyColumn(Modifier.fillMaxSize()) {
+                    items(l, key = { it.rel }) { e ->
+                        val hid = !e.isDir && DataView.hidden(e.rel)
+                        EntryRow(
+                            iconRes = if (e.isDir) R.drawable.ic_folder else fileIconRes(e.name),
+                            title = e.name,
+                            subtitle = (if (e.isDir) "" else Formatter.formatShortFileSize(ctx, e.size) + " · ") +
+                                df.format(Date(e.modified)) + (if (hid) " · " + ctx.getString(R.string.data_hidden_tag) else ""),
+                            onClick = {
+                                if (e.isDir) {
+                                    rel = e.rel
+                                } else if (hid) {
+                                    Toast.makeText(ctx, ctx.getString(R.string.data_hidden), Toast.LENGTH_SHORT).show()
+                                } else {
+                                    scopeLaunchPreview(ctx, e) { preview = it }
+                                }
+                            },
+                            onOpenInFm = null,
+                        )
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    }
+                }
+            }
+        }
+    }
+
+    val pv = preview
+    if (pv != null) {
+        AlertDialog(
+            onDismissRequest = { preview = null },
+            title = { Text(pv.first, maxLines = 1) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text(pv.second, style = MaterialTheme.typography.bodySmall, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
+                    if (pv.third) Text(stringResource(R.string.data_truncated), style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 8.dp))
+                }
+            },
+            confirmButton = { TextButton(onClick = { preview = null }) { Text(stringResource(R.string.close)) } },
+        )
+    }
+}
+
+/** Baca pratinjau di thread latar; hasil null -> beri tahu tidak bisa dipratinjau. */
+private fun scopeLaunchPreview(ctx: Context, e: DataView.Entry, set: (Triple<String, String, Boolean>?) -> Unit) {
+    val h = android.os.Handler(android.os.Looper.getMainLooper())
+    Thread {
+        val r = DataView.preview(ctx, e.rel)
+        h.post {
+            if (r == null) Toast.makeText(ctx, ctx.getString(R.string.data_nopreview), Toast.LENGTH_SHORT).show()
+            else set(Triple(e.name, r.first, r.second))
+        }
+    }.start()
 }

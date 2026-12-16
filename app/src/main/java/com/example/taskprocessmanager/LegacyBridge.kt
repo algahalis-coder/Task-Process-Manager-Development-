@@ -6,7 +6,7 @@ package com.example.taskprocessmanager
  * API_LEVEL naik setiap ada tambahan atau perubahan jembatan; halaman bisa membacanya lewat TPM.api().
  */
 object LegacyBridge {
-    const val API_LEVEL = 4
+    const val API_LEVEL = 5
 
     /** nama lama -> nama baru */
     val ALIASES: Map<String, String> = mapOf(
@@ -39,6 +39,10 @@ object LegacyBridge {
         sb.append("T.EndGameMode=function(){try{return JSON.parse(T.EndGameModeRaw())}catch(e){return {ditolak:'galat'}}};")
         sb.append("T.CreateUI=function(l){try{return JSON.parse(T.CreateUIRaw(JSON.stringify(l||[])))}catch(e){return {ditolak:'galat'}}};")
         sb.append("T.UpdateUI=function(i,o){try{return JSON.parse(T.UpdateUIRaw(String(i),JSON.stringify(o||{})))}catch(e){return {ditolak:'galat'}}};")
+        // Perpustakaan bersama
+        sb.append("['ListLibrary','LibraryObject','LoadLibraryObject','LoadModelObject','LibraryScriptModel'].forEach(function(n){T[n]=function(a){try{return JSON.parse(T[n+'Raw'](String(a||'')))}catch(e){return {ditolak:'galat'}}}});")
+        sb.append("var LP={},lc=0;window.__tpmLibDone=function(i,r){var f=LP[i];if(f){delete LP[i];f(r)}};")
+        sb.append("T.RequestLibraryObject=function(n){return new Promise(function(res){var id=Date.now().toString(36)+(++lc);LP[id]=res;var r;try{r=JSON.parse(T.RequestLibraryObjectRaw(String(n||''),id))}catch(e){r={ditolak:'galat'}}if(!r.ok){delete LP[id];res(r)}else if(r.selesai){delete LP[id];try{res(JSON.parse(T.LoadLibraryObjectRaw(String(n))))}catch(e){res({ditolak:'galat'})}}})};")
         sb.append("})();")
         return sb.toString()
     }

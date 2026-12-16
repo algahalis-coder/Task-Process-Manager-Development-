@@ -197,6 +197,17 @@
     <string name="game_exit_q">Leave %1$s?</string>
     <string name="game_exit_yes">Leave</string>
     <string name="game_exit_no">Stay</string>
+    <string name="lib_ask_title">Install library</string>
+    <string name="lib_ask_msg">This installs %1$s (%2$s) from TPM\'s official list. It uses internet data.</string>
+    <string name="lib_ask_big">Large download.</string>
+    <string name="lib_yes">Install</string>
+    <string name="lib_no">Cancel</string>
+    <string name="data_row">TPM app data</string>
+    <string name="data_readonly">Read only. Sensitive contents are hidden.</string>
+    <string name="data_hidden">Contents hidden (sensitive)</string>
+    <string name="data_hidden_tag">hidden</string>
+    <string name="data_nopreview">This file can\'t be previewed</string>
+    <string name="data_truncated">(cut at 64 KB)</string>
     <string name="opt_reload_needed">Reload the app (Options &gt; Reload) to apply.</string>
     <string name="sess_q">This app was shut down improperly. Restore the previous session?</string>
     <string name="sess_yes">Restore</string>
