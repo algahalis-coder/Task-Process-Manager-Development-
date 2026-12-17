@@ -202,6 +202,12 @@
     <string name="lib_ask_big">Ukuran besar.</string>
     <string name="lib_yes">Pasang</string>
     <string name="lib_no">Batal</string>
+    <string name="mini_perm_mabar">Mabar offline (Wi-Fi/hotspot lokal)</string>
+    <string name="mini_perm_mabar_q">%1$s ingin main bersama lewat Wi-Fi atau hotspot yang sama, tanpa internet. Alamat perangkat tidak pernah dibagikan ke halaman. Izinkan?</string>
+    <string name="net_notif_title">Mabar aktif</string>
+    <string name="net_notif_text">Tekan Hentikan untuk memutus sambungan dari pemain lain.</string>
+    <string name="net_stop">Hentikan</string>
+    <string name="opt_net_stop">Hentikan mabar</string>
     <string name="data_row">Data Aplikasi TPM</string>
     <string name="data_readonly">Hanya baca. Isi yang sensitif disembunyikan.</string>
     <string name="data_hidden">Isi disembunyikan (sensitif)</string>

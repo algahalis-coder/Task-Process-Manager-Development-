@@ -6,7 +6,7 @@ package com.example.taskprocessmanager
  * API_LEVEL naik setiap ada tambahan atau perubahan jembatan; halaman bisa membacanya lewat TPM.api().
  */
 object LegacyBridge {
-    const val API_LEVEL = 5
+    const val API_LEVEL = 6
 
     /** nama lama -> nama baru */
     val ALIASES: Map<String, String> = mapOf(
@@ -43,6 +43,14 @@ object LegacyBridge {
         sb.append("['ListLibrary','LibraryObject','LoadLibraryObject','LoadModelObject','LibraryScriptModel'].forEach(function(n){T[n]=function(a){try{return JSON.parse(T[n+'Raw'](String(a||'')))}catch(e){return {ditolak:'galat'}}}});")
         sb.append("var LP={},lc=0;window.__tpmLibDone=function(i,r){var f=LP[i];if(f){delete LP[i];f(r)}};")
         sb.append("T.RequestLibraryObject=function(n){return new Promise(function(res){var id=Date.now().toString(36)+(++lc);LP[id]=res;var r;try{r=JSON.parse(T.RequestLibraryObjectRaw(String(n||''),id))}catch(e){r={ditolak:'galat'}}if(!r.ok){delete LP[id];res(r)}else if(r.selesai){delete LP[id];try{res(JSON.parse(T.LoadLibraryObjectRaw(String(n))))}catch(e){res({ditolak:'galat'})}}})};")
+        // Mabar offline
+        sb.append("T.HostRoomStatus=function(v){try{var r=JSON.parse(T.HostRoomStatusRaw(v===undefined?-1:(v|0)));return v===undefined&&r.status!==undefined?r.status:r}catch(e){return {ditolak:'galat'}}};")
+        sb.append("T.StartOfflineWireless=function(o){try{return Promise.resolve(JSON.parse(T.StartOfflineWirelessRaw(JSON.stringify(o||{}))))}catch(e){return Promise.resolve({ditolak:'galat'})}};")
+        sb.append("T.ListOfflineWireless=function(){try{return JSON.parse(T.ListOfflineWirelessRaw())}catch(e){return []}};")
+        sb.append("var NP={},nc=0;window.__tpmNetDone=function(i,r){var f=NP[i];if(f){delete NP[i];f(r)}};")
+        sb.append("T.ConnectSocket=function(o){return new Promise(function(res){var id=Date.now().toString(36)+(++nc);NP[id]=res;var r;try{r=JSON.parse(T.ConnectSocketRaw(JSON.stringify(o||{}),id))}catch(e){r={ditolak:'galat'}}if(!r.ok||r.selesai){delete NP[id];res(r)}})};")
+        sb.append("T.SendSocket=function(d,k){try{return JSON.parse(T.SendSocketRaw(JSON.stringify(d===undefined?null:d),k?String(k):''))}catch(e){return {ditolak:'galat'}}};")
+        sb.append("T.EndOfflineWireless=function(){try{return JSON.parse(T.EndOfflineWirelessRaw())}catch(e){return {ditolak:'galat'}}};")
         sb.append("})();")
         return sb.toString()
     }

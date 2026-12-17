@@ -80,6 +80,8 @@ class MiniOptions(private val act: Activity, private val code: String, private v
         fun gameBlocked()
         fun uiState(): Int
         fun toggleUi()
+        fun netActive(): Boolean
+        fun stopNet()
     }
 
     private var current: AlertDialog? = null
@@ -108,6 +110,8 @@ class MiniOptions(private val act: Activity, private val code: String, private v
         // UI buatan halaman: selalu ada cara menyembunyikannya (pemulihan jika menghalangi layar)
         val us = actions.uiState()
         if (us >= 0) items.add(0, Item(R.drawable.ic_opt_sliders, if (us == 1) R.string.opt_hide_ui else R.string.opt_show_ui) { actions.toggleUi() })
+        // Mabar offline: selalu ada cara memutus dari menu
+        if (actions.netActive()) items.add(0, Item(R.drawable.ic_opt_sliders, R.string.opt_net_stop) { actions.stopNet() })
         val list = LinearLayout(act).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(act.dp(8), act.dp(4), act.dp(8), act.dp(4))
@@ -251,6 +255,7 @@ class MiniOptions(private val act: Activity, private val code: String, private v
                 PermStore.NOTIFY -> act.getString(R.string.mini_perm_notify)
                 PermStore.NOTIFY_STICKY -> act.getString(R.string.mini_perm_notify_sticky)
                 PermStore.SYSINFO -> act.getString(R.string.mini_perm_sysinfo)
+                PermStore.MABAR -> act.getString(R.string.mini_perm_mabar)
                 else -> act.getString(R.string.mini_perm_media)
             }
             act.getString(R.string.opt_perm_item, name) as CharSequence

@@ -23,7 +23,8 @@ object PermStore {
     const val NOTIFY = "Notify"
     const val NOTIFY_STICKY = "NotifySticky"
     const val SYSINFO = "SysInfo"
-    val TYPES = listOf(INTERNET, STORAGE, ALLOWED_FILE, DOWNLOAD, NOTIFY, NOTIFY_STICKY, SYSINFO)
+    const val MABAR = "Mabar"
+    val TYPES = listOf(INTERNET, STORAGE, ALLOWED_FILE, DOWNLOAD, NOTIFY, NOTIFY_STICKY, SYSINFO, MABAR)
 
     private const val ALIAS = "tpm_piv_key"
     private val MAGIC = byteArrayOf('P'.code.toByte(), 'I'.code.toByte(), 'V'.code.toByte(), '1'.code.toByte())

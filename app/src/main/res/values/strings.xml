@@ -202,6 +202,12 @@
     <string name="lib_ask_big">Large download.</string>
     <string name="lib_yes">Install</string>
     <string name="lib_no">Cancel</string>
+    <string name="mini_perm_mabar">Offline multiplayer (local Wi-Fi/hotspot)</string>
+    <string name="mini_perm_mabar_q">%1$s wants to play together over the same Wi-Fi or hotspot, without internet. Device addresses are never shared with the page. Allow?</string>
+    <string name="net_notif_title">Offline multiplayer active</string>
+    <string name="net_notif_text">Tap Stop to disconnect from other players.</string>
+    <string name="net_stop">Stop</string>
+    <string name="opt_net_stop">Stop offline multiplayer</string>
     <string name="data_row">TPM app data</string>
     <string name="data_readonly">Read only. Sensitive contents are hidden.</string>
     <string name="data_hidden">Contents hidden (sensitive)</string>

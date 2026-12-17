@@ -48,6 +48,59 @@ class MiniAppActivity : ComponentActivity() {
     private var code: String = ""
     private var appName: String = ""
     private var bg = false
+
+    // ---- Mabar offline (Sandbox Jaringan): hidup selama Mini Aplikasi terbuka ----
+    @Volatile private var net: OfflineNet? = null
+    private var netRole = 0
+    private var netReceiver: BroadcastReceiver? = null
+    private var netBgKept = false
+    private val netAction get() = "$packageName.NET_STOP"
+    private val netNotifId get() = 7500 + (code.hashCode() and 0xFF)
+
+    private fun netEvent(o: JSONObject) {
+        runOnUiThread { web?.evaluateJavascript("window.dispatchEvent(new CustomEvent('tpmsocket',{detail:$o}))", null) }
+    }
+
+    private fun netStarted() {
+        runOnUiThread {
+            try {
+                val r = object : BroadcastReceiver() {
+                    override fun onReceive(c: Context, i: Intent) { net?.stop("hentikan") }
+                }
+                netReceiver = r
+                val f = IntentFilter(netAction)
+                if (android.os.Build.VERSION.SDK_INT >= 33) registerReceiver(r, f, Context.RECEIVER_NOT_EXPORTED) else registerReceiver(r, f)
+                if (!bg) { MiniBg.start(this, code); netBgKept = true }
+                val stop = android.app.PendingIntent.getBroadcast(
+                    this, 31, Intent(netAction).setPackage(packageName),
+                    android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT,
+                )
+                val n = MiniNotify.builder(this, code, appName, MiniNotify.K, getString(R.string.net_notif_title), getString(R.string.net_notif_text))
+                    .setOngoing(true)
+                    .addAction(
+                        android.app.Notification.Action.Builder(
+                            android.graphics.drawable.Icon.createWithResource(this, R.drawable.ic_stat_notify), getString(R.string.net_stop), stop,
+                        ).build(),
+                    )
+                    .build()
+                (getSystemService(android.app.NotificationManager::class.java)).notify(netNotifId, n)
+            } catch (e: Exception) {
+                TechLog.write("Mabar: gagal memasang notifikasi: ${e.message}")
+            }
+        }
+    }
+
+    private fun netStopped(reason: String) {
+        MiniEvents.major(code, "Mabar berhenti: $reason")
+        runOnUiThread {
+            try { netReceiver?.let { unregisterReceiver(it) } } catch (e: Exception) { }
+            netReceiver = null
+            try { (getSystemService(android.app.NotificationManager::class.java)).cancel(netNotifId) } catch (e: Exception) { }
+            if (netBgKept && !bg) MiniBg.stop(applicationContext, code)
+            netBgKept = false
+            net = null
+        }
+    }
     private var pipAuto = true
     private var hasMedia = false
     private var hasVideo = false
@@ -659,6 +712,8 @@ if(s){window.scrollTo(s.x,s.y);window.__tpmPip=null}})()"""
                 override fun gameBlocked() { game?.stop("diblokir") }
                 override fun uiState(): Int = ui?.takeIf { it.hasAny() }?.let { if (it.userHidden) 0 else 1 } ?: -1
                 override fun toggleUi() { ui?.let { it.setUserHidden(!it.userHidden) } }
+                override fun netActive(): Boolean = net?.running == true
+                override fun stopNet() { net?.stop("hentikan") }
                 override fun keepOnChanged() = applyKeepOn()
                 override fun orientChanged() = applyOrientation()
                 override fun pipPrefChanged() {
@@ -852,6 +907,7 @@ if(s){window.scrollTo(s.x,s.y);window.__tpmPip=null}})()"""
                 PermStore.NOTIFY -> getString(R.string.mini_perm_notify_q, appName)
                 PermStore.NOTIFY_STICKY -> getString(R.string.mini_perm_notify_sticky_q, appName)
                 PermStore.SYSINFO -> getString(R.string.mini_perm_sysinfo_q, appName)
+                PermStore.MABAR -> getString(R.string.mini_perm_mabar_q, appName)
                 else -> getString(R.string.mini_perm_media_q, appName)
             }
             if (type == PermStore.STORAGE && PermStore.get(code, PermStore.INTERNET) != null) {
@@ -947,6 +1003,7 @@ if(s){window.scrollTo(s.x,s.y);window.__tpmPip=null}})()"""
         if (isFinishing && sessionBegan && code.isNotEmpty()) MiniSession.markClean(code)
         watchHandler.removeCallbacks(mediaPoll)
         game?.stop("tutup", false)
+        net?.stop("tutup")
         options?.dismiss()
         try { pipReceiver?.let { unregisterReceiver(it) } } catch (e: Exception) { }
         if (bg && code.isNotEmpty()) TechLog.write("Aplikasi mini $code ditutup (isFinishing=$isFinishing)")
@@ -1527,6 +1584,77 @@ if(s){window.scrollTo(s.x,s.y);window.__tpmPip=null}})()"""
                     web?.evaluateJavascript("window.__tpmLibDone&&window.__tpmLibDone(${JSONObject.quote(rid)},{\"ditolak\":\"galat\"})", null)
                 }
             }
+            return JSONObject().put("ok", true).toString()
+        }
+
+        // ---- Mabar offline (Sandbox Jaringan): halaman hanya memakai protokol ruangan, tanpa soket atau alamat IP ----
+        /** Peran: 1 tuan rumah, 0 tamu. v = -1 membaca. Terkunci selama mabar aktif. */
+        @JavascriptInterface
+        fun HostRoomStatusRaw(v: Int): String {
+            if (!trusted) return JSONObject().put("ditolak", "tidak diizinkan").toString()
+            if (v == -1) return JSONObject().put("status", netRole).toString()
+            if (v != 0 && v != 1) return JSONObject().put("ditolak", "nilai harus 0 atau 1").toString()
+            if (net?.running == true) return JSONObject().put("ditolak", "terkunci selama mabar aktif").toString()
+            netRole = v
+            return JSONObject().put("ok", true).put("status", v).toString()
+        }
+
+        @JavascriptInterface
+        fun StartOfflineWirelessRaw(json: String): String {
+            fun no(why: String): String {
+                MiniEvents.minor(code, "Mabar ditolak: $why")
+                return JSONObject().put("ditolak", why).toString()
+            }
+            if (!trusted) return no("tidak diizinkan")
+            if (PermStore.get(code, PermStore.MABAR) == null) { askType(PermStore.MABAR); return no("izin") }
+            if (net?.running == true) return no("sudah aktif")
+            if (!lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) return no("tidak tampil")
+            val o = try { JSONObject(json) } catch (e: Exception) { JSONObject() }
+            val game = o.optString("game", "").lowercase()
+            val nick = o.optString("nama", "Pemain")
+            val n = OfflineNet(applicationContext, code, { netEvent(it) }, { netStopped(it) })
+            val r = if (netRole == 1) n.startHost(game, nick, o.optString("ruangan", nick), o.optInt("maks", 4), o.optBoolean("otomatis", true))
+            else n.startGuest(game, nick)
+            if (r.optBoolean("ok")) {
+                net = n
+                MiniEvents.major(code, "Mabar dimulai sebagai " + (if (netRole == 1) "tuan rumah" else "tamu"))
+                netStarted()
+            }
+            return r.toString()
+        }
+
+        @JavascriptInterface
+        fun ListOfflineWirelessRaw(): String {
+            val n = net
+            return if (!trusted || n == null || !n.running || n.isHost) "[]" else n.list().toString()
+        }
+
+        /** Tamu: {id, kode} lalu hasil lewat window.__tpmNetDone. Tuan rumah: {id, terima:true|false} untuk tamu yang menunggu. */
+        @JavascriptInterface
+        fun ConnectSocketRaw(json: String, rid: String): String {
+            if (!trusted || rid.length > 40) return JSONObject().put("ditolak", "tidak diizinkan").toString()
+            val n = net
+            if (n == null || !n.running) return JSONObject().put("ditolak", "mabar belum dimulai").toString()
+            val o = try { JSONObject(json) } catch (e: Exception) { return JSONObject().put("ditolak", "galat").toString() }
+            if (n.isHost) {
+                return n.decide(o.optString("id"), o.optBoolean("terima", false)).put("selesai", true).toString()
+            }
+            return n.connect(o.optString("id"), o.optString("kode")) { r ->
+                runOnUiThread { web?.evaluateJavascript("window.__tpmNetDone&&window.__tpmNetDone(${JSONObject.quote(rid)},$r)", null) }
+            }.toString()
+        }
+
+        @JavascriptInterface
+        fun SendSocketRaw(dataJson: String, to: String): String {
+            val n = net
+            if (!trusted || n == null) return JSONObject().put("ditolak", "mabar belum dimulai").toString()
+            return n.send(dataJson, to).toString()
+        }
+
+        @JavascriptInterface
+        fun EndOfflineWirelessRaw(): String {
+            if (!trusted) return JSONObject().put("ditolak", "tidak diizinkan").toString()
+            net?.stop("selesai")
             return JSONObject().put("ok", true).toString()
         }
 
