@@ -148,7 +148,7 @@ object LibraryStore {
         return a
     }
 
-    fun baseUrl(host: String, e: Entry) = "https://$host/lib/${e.name}/${e.ver}/"
+    fun baseUrl(host: String, e: Entry, prefix: String = "/lib/") = "https://$host$prefix${e.name}/${e.ver}/"
 
     /** Catat pemakaian oleh aplikasi (hanya di sisi TPM): dipakai untuk pembersihan otomatis. */
     @Synchronized

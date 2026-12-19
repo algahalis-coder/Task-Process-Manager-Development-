@@ -93,7 +93,6 @@
     <string name="prop_cpu_time">Total CPU time</string>
     <string name="process_ended_note">This process has ended. The data below is the last reading.</string>
     <string name="copy_hint">Long-press to copy</string>
-    <string name="copied">Copied</string>
     <string name="copied_value">Copied: %1$s</string>
     <string name="btn_kill">Kill</string>
     <string name="btn_kill_tree">Kill Tree</string>
@@ -206,6 +205,14 @@
     <string name="mini_perm_mabar_q">%1$s wants to play together over the same Wi-Fi or hotspot, without internet. Device addresses are never shared with the page. Allow?</string>
     <string name="net_notif_title">Offline multiplayer active</string>
     <string name="net_notif_text">Tap Stop to disconnect from other players.</string>
+    <string name="mini_perm_location">Location (one reading at a time)</string>
+    <string name="mini_perm_location_q">%1$s wants to read your location, one reading each time it asks. Allow?</string>
+    <string name="mini_perm_camera">Take photos (system camera)</string>
+    <string name="mini_perm_camera_q">%1$s wants to open the system camera to take a photo. You press the shutter yourself. Allow?</string>
+    <string name="mini_perm_vibrate">Vibration</string>
+    <string name="mini_perm_vibrate_q">%1$s wants to vibrate the phone (short, at most 2 seconds each time). Allow?</string>
+    <string name="share_title">Share via</string>
+    <string name="copied">Copied</string>
     <string name="net_stop">Stop</string>
     <string name="opt_net_stop">Stop offline multiplayer</string>
     <string name="data_row">TPM app data</string>

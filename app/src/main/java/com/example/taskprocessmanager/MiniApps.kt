@@ -183,6 +183,7 @@ object MiniApps {
             val name = cfgName(code) ?: fileName
             val app = MiniApp(code, name, System.currentTimeMillis())
             writeInfo(app)
+            setPrefStr(code, "aid", newAid())
             PermStore.ensureFiles(code)
             TechLog.write("Aplikasi mini dibuat: $code ($name)")
             MiniResult.Created(app)
@@ -502,6 +503,14 @@ object MiniApps {
         val n = (1..10).map { chars[r.nextInt(chars.length)] }.joinToString("")
         setPrefStr(code, "addr", n)
         return n
+    }
+
+    /** Angka acak 10 digit alamat lokal baru (https://<kode>.taskpro.localhost/<angka>/); hanya untuk aplikasi baru, null = aplikasi lama (alamat /legacy/). */
+    fun aid(code: String): String? = prefStr(code, "aid", "").takeIf { it.matches(Regex("[0-9]{10}")) }
+
+    private fun newAid(): String {
+        val r = java.security.SecureRandom()
+        return (1..10).map { r.nextInt(10) }.joinToString("").let { if (it[0] == '0') "1" + it.substring(1) else it }
     }
 
     /** Cache HTTP WebView ada di proses :mini; TPM menitipkan penanda, dihapus saat Mini Aplikasi dibuka. */

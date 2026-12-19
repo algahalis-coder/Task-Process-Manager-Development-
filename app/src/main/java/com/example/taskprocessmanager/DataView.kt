@@ -55,7 +55,7 @@ object DataView {
     /** True bila isi berkas ini tidak boleh dibuka sama sekali. */
     fun hidden(rel: String): Boolean {
         val segs = rel.lowercase().split('/')
-        if (segs.any { it in HIDDEN_SEGMENTS }) return true
+        if (segs.any { it in HIDDEN_SEGMENTS || it == ".priv" }) return true
         val name = segs.lastOrNull().orEmpty()
         return HIDDEN_WORDS.any { name.contains(it) }
     }

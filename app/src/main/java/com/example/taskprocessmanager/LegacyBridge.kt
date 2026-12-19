@@ -6,7 +6,7 @@ package com.example.taskprocessmanager
  * API_LEVEL naik setiap ada tambahan atau perubahan jembatan; halaman bisa membacanya lewat TPM.api().
  */
 object LegacyBridge {
-    const val API_LEVEL = 6
+    const val API_LEVEL = 7
 
     /** nama lama -> nama baru */
     val ALIASES: Map<String, String> = mapOf(
@@ -51,6 +51,33 @@ object LegacyBridge {
         sb.append("T.ConnectSocket=function(o){return new Promise(function(res){var id=Date.now().toString(36)+(++nc);NP[id]=res;var r;try{r=JSON.parse(T.ConnectSocketRaw(JSON.stringify(o||{}),id))}catch(e){r={ditolak:'galat'}}if(!r.ok||r.selesai){delete NP[id];res(r)}})};")
         sb.append("T.SendSocket=function(d,k){try{return JSON.parse(T.SendSocketRaw(JSON.stringify(d===undefined?null:d),k?String(k):''))}catch(e){return {ditolak:'galat'}}};")
         sb.append("T.EndOfflineWireless=function(){try{return JSON.parse(T.EndOfflineWirelessRaw())}catch(e){return {ditolak:'galat'}}};")
+        // Chat, Server Virtual, ServerInfo
+        sb.append("function J(f){try{return JSON.parse(f())}catch(e){return {ditolak:'galat'}}}function S(v){return JSON.stringify(v===undefined?null:v)}")
+        sb.append("T.SendChat=function(t,k){return J(function(){return T.SendChatRaw(String(t==null?'':t),k?String(k):'')})};")
+        sb.append("T.ChatHistory=function(){var r=J(function(){return T.ChatHistoryRaw()});return r.riwayat||[]};")
+        sb.append("T.MuteChat=function(i,b){return J(function(){return T.MuteChatRaw(String(i),!!b)})};")
+        sb.append("T.ServerSave=function(k,v){return J(function(){return T.ServerSaveRaw(String(k),S(v))})};")
+        sb.append("T.ServerLoad=function(k){var r=J(function(){return T.ServerLoadRaw(String(k))});return r.ada?r.nilai:undefined};")
+        sb.append("T.ServerDelete=function(k){return J(function(){return T.ServerDeleteRaw(String(k))})};")
+        sb.append("T.ServerKeys=function(){var r=J(function(){return T.ServerKeysRaw()});return r.kunci||[]};")
+        sb.append("T.ClientSave=function(k,v){return J(function(){return T.ClientSaveRaw(String(k),S(v))})};")
+        sb.append("T.ClientLoad=function(k){var r=J(function(){return T.ClientLoadRaw(String(k))});return r.ada?r.nilai:undefined};")
+        sb.append("function B(x){if(typeof x==='string')return x;var u=x instanceof ArrayBuffer?new Uint8Array(x):x,s='',i=0;for(;i<u.length;i+=8192)s+=String.fromCharCode.apply(null,u.subarray(i,i+8192));return btoa(s)}")
+        sb.append("T.ServerAssetAdd=function(n,d){return J(function(){return T.ServerAssetAddRaw(String(n),B(d))})};")
+        sb.append("T.ServerFileAdd=function(n,d){return J(function(){return T.ServerFileAddRaw(String(n),B(d))})};")
+        sb.append("T.ServerAssetList=function(){var r=J(function(){return T.ServerAssetListRaw()});return r.daftar||[]};")
+        sb.append("T.ServerFileList=function(){var r=J(function(){return T.ServerFileListRaw()});return r.daftar||[]};")
+        sb.append("T.ServerInfo=function(){return J(function(){return T.ServerInfoRaw()})};")
+        sb.append("T.KickPlayer=function(i){return J(function(){return T.KickPlayerRaw(String(i))})};")
+        sb.append("T.ServerForget=function(i){return J(function(){return T.ServerForgetRaw(String(i))})};")
+        // Bagikan, Salin, Getar, Lokasi, Kamera
+        sb.append("T.Share=function(o){if(typeof o==='string')o={teks:o};return J(function(){return T.ShareRaw(JSON.stringify(o||{}))})};")
+        sb.append("T.Copy=function(t){return J(function(){return T.CopyRaw(String(t==null?'':t))})};")
+        sb.append("T.Vibrate=function(p){return J(function(){return T.VibrateRaw(JSON.stringify(p===undefined?200:p))})};")
+        sb.append("var LC={},lq=0;window.__tpmLocDone=function(i,r){var f=LC[i];if(f){delete LC[i];f(r)}};")
+        sb.append("T.ReadLocation=function(){return new Promise(function(res){var id=Date.now().toString(36)+(++lq);LC[id]=res;var r=J(function(){return T.ReadLocationRaw(id)});if(!r.ok){delete LC[id];res(r)}})};")
+        sb.append("var CM={},cq=0;window.__tpmCamDone=function(i,r){var f=CM[i];if(f){delete CM[i];f(r)}};")
+        sb.append("T.TakePhoto=function(){return new Promise(function(res){var id=Date.now().toString(36)+(++cq);CM[id]=res;var r=J(function(){return T.TakePhotoRaw(id)});if(!r.ok){delete CM[id];res(r)}})};")
         sb.append("})();")
         return sb.toString()
     }

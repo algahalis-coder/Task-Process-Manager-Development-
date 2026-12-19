@@ -93,7 +93,6 @@
     <string name="prop_cpu_time">Total waktu CPU</string>
     <string name="process_ended_note">Proses ini sudah berhenti. Data di bawah adalah yang terakhir terbaca.</string>
     <string name="copy_hint">Tekan lama untuk menyalin</string>
-    <string name="copied">Disalin</string>
     <string name="copied_value">Disalin: %1$s</string>
     <string name="btn_kill">Kill</string>
     <string name="btn_kill_tree">Kill Tree</string>
@@ -206,6 +205,14 @@
     <string name="mini_perm_mabar_q">%1$s ingin main bersama lewat Wi-Fi atau hotspot yang sama, tanpa internet. Alamat perangkat tidak pernah dibagikan ke halaman. Izinkan?</string>
     <string name="net_notif_title">Mabar aktif</string>
     <string name="net_notif_text">Tekan Hentikan untuk memutus sambungan dari pemain lain.</string>
+    <string name="mini_perm_location">Lokasi (satu kali baca)</string>
+    <string name="mini_perm_location_q">%1$s ingin membaca lokasimu, satu kali baca setiap kali meminta. Izinkan?</string>
+    <string name="mini_perm_camera">Ambil foto (kamera sistem)</string>
+    <string name="mini_perm_camera_q">%1$s ingin membuka kamera sistem untuk mengambil foto. Kamu sendiri yang menekan tombol rana. Izinkan?</string>
+    <string name="mini_perm_vibrate">Getar</string>
+    <string name="mini_perm_vibrate_q">%1$s ingin menggetarkan ponsel (singkat, paling lama 2 detik sekali). Izinkan?</string>
+    <string name="share_title">Bagikan lewat</string>
+    <string name="copied">Disalin</string>
     <string name="net_stop">Hentikan</string>
     <string name="opt_net_stop">Hentikan mabar</string>
     <string name="data_row">Data Aplikasi TPM</string>

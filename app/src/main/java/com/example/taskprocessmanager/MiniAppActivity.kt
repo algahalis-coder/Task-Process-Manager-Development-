@@ -58,7 +58,8 @@ class MiniAppActivity : ComponentActivity() {
     private val netNotifId get() = 7500 + (code.hashCode() and 0xFF)
 
     private fun netEvent(o: JSONObject) {
-        runOnUiThread { web?.evaluateJavascript("window.dispatchEvent(new CustomEvent('tpmsocket',{detail:$o}))", null) }
+        val ev = when (o.optString("aksi")) { "chat" -> "tpmchat"; "data", "berkas" -> "tpmserver"; else -> "tpmsocket" }
+        runOnUiThread { web?.evaluateJavascript("window.dispatchEvent(new CustomEvent('$ev',{detail:$o}))", null) }
     }
 
     private fun netStarted() {
@@ -169,6 +170,74 @@ class MiniAppActivity : ComponentActivity() {
             netAt = now
         }
         return netHost
+    }
+
+    // ---- Lokasi satu kali, kamera sistem ----
+    private var locRid: String? = null
+    @Volatile private var locBusy = false
+    private var locLast = 0L
+    private val locPerm = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r ->
+        val rid = locRid
+        locRid = null
+        if (rid != null) {
+            if (r.values.any { it }) fetchLocation(rid) else { locBusy = false; locDone(rid, JSONObject().put("ditolak", "izin Android ditolak")) }
+        }
+    }
+
+    private fun locDone(rid: String, j: JSONObject) {
+        runOnUiThread { web?.evaluateJavascript("window.__tpmLocDone&&window.__tpmLocDone(${JSONObject.quote(rid)},$j)", null) }
+    }
+
+    private fun fetchLocation(rid: String) {
+        runOnUiThread {
+            val lm = getSystemService(android.location.LocationManager::class.java)
+            val prov = try {
+                when {
+                    android.os.Build.VERSION.SDK_INT >= 31 && lm.isProviderEnabled(android.location.LocationManager.FUSED_PROVIDER) -> android.location.LocationManager.FUSED_PROVIDER
+                    lm.isProviderEnabled(android.location.LocationManager.NETWORK_PROVIDER) -> android.location.LocationManager.NETWORK_PROVIDER
+                    lm.isProviderEnabled(android.location.LocationManager.GPS_PROVIDER) -> android.location.LocationManager.GPS_PROVIDER
+                    else -> null
+                }
+            } catch (e: Exception) { null }
+            if (prov == null) { locBusy = false; locDone(rid, JSONObject().put("ditolak", "lokasi perangkat mati")); return@runOnUiThread }
+            var done = false
+            val cancel = android.os.CancellationSignal()
+            fun finish(j: JSONObject) {
+                if (done) return
+                done = true
+                locBusy = false
+                locDone(rid, j)
+            }
+            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                if (!done) { try { cancel.cancel() } catch (e: Exception) { }; finish(JSONObject().put("ditolak", "waktu habis")) }
+            }, 20000)
+            try {
+                lm.getCurrentLocation(prov, cancel, mainExecutor) { loc ->
+                    if (loc == null) finish(JSONObject().put("ditolak", "lokasi tidak didapat"))
+                    else finish(JSONObject().put("ok", true).put("lat", loc.latitude).put("lng", loc.longitude)
+                        .put("akurasi", loc.accuracy.toDouble()).put("waktu", loc.time))
+                }
+            } catch (e: Exception) {
+                finish(JSONObject().put("ditolak", "galat"))
+            }
+        }
+    }
+
+    private var camUri: Uri? = null
+    private var camRid: String? = null
+    private val camLauncher = registerForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        val rid = camRid
+        val uri = camUri
+        camRid = null
+        camUri = null
+        if (rid != null) {
+            val j = if (ok && uri != null) {
+                val id = ++mediaCounter
+                media[id] = uri
+                JSONObject().put("ok", true).put("url", "${localBase}__media/$id").put("type", "image/jpeg")
+            } else JSONObject().put("ditolak", "dibatalkan")
+            runOnUiThread { web?.evaluateJavascript("window.__tpmCamDone&&window.__tpmCamDone(${JSONObject.quote(rid)},$j)", null) }
+        }
     }
 
     private val pickOne = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { u ->
@@ -486,7 +555,12 @@ if(s){window.scrollTo(s.x,s.y);window.__tpmPip=null}})()"""
     }
 
     private val localHost get() = "${code.lowercase()}.taskpro.localhost"
-    private val localBase get() = "https://$localHost/html/$addr/"
+    private var aid: String? = null
+    private val pageBase get() = aid?.let { "/$it/" } ?: "/legacy/html/$addr/"
+    private val fileBase get() = aid?.let { "/$it/file/" } ?: "/legacy/file/"
+    private val libBase get() = aid?.let { "/$it/file/Lib/" } ?: "/legacy/lib/"
+    private val localBase get() = "https://$localHost$pageBase"
+    @Volatile private var pendingWeb: String? = null
 
     private fun deliverMedia(uris: List<Uri>) {
         val arr = JSONArray()
@@ -520,7 +594,9 @@ if(s){window.scrollTo(s.x,s.y);window.__tpmPip=null}})()"""
         appName = app.name
         bg = MiniApps.isBackground(code)
         addr = MiniApps.addr(code)
-        MiniEvents.major(code, "Dibuka (bg=$bg) alamat=$localHost/html/$addr/")
+        aid = MiniApps.aid(code)
+        Thread { ServerStore.sweep(applicationContext, code) }.start()
+        MiniEvents.major(code, "Dibuka (bg=$bg) alamat=$localHost$pageBase")
         try {
             setTaskDescription(ActivityManager.TaskDescription(app.name, MiniApps.icon(this, code)))
         } catch (e: Throwable) {
@@ -609,10 +685,37 @@ if(s){window.scrollTo(s.x,s.y);window.__tpmPip=null}})()"""
                 private fun isAllowedExternal(u: Uri) = u.scheme == "https" && !u.host.isNullOrEmpty() &&
                     u.host.equals(allowedHost(), ignoreCase = true)
 
+                private var fbAt = 0L
+
+                private fun fallback(view: WebView, url: String, why: String) {
+                    val u = Uri.parse(url)
+                    if (isLocal(u) || !isAllowedExternal(u)) return
+                    val now = System.currentTimeMillis()
+                    if (now - fbAt < 3000) return
+                    fbAt = now
+                    pendingWeb = JSONObject().put("url", url).put("sebab", why).toString()
+                    MiniEvents.major(code, "Situs tidak tersedia ($why); kembali ke halaman lokal")
+                    if (sessionBegan) MiniSession.setUrl(code, "")
+                    view.loadDataWithBaseURL(localBase, withCsp(html), "text/html", "utf-8", null)
+                }
+
+                override fun onReceivedError(view: WebView, request: WebResourceRequest, error: android.webkit.WebResourceError) {
+                    if (request.isForMainFrame) fallback(view, request.url.toString(), "jaringan")
+                }
+
+                override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, errorResponse: WebResourceResponse) {
+                    if (request.isForMainFrame && errorResponse.statusCode >= 500) fallback(view, request.url.toString(), "server ${errorResponse.statusCode}")
+                }
+
                 override fun onPageFinished(view: WebView, url: String?) {
                     if (trusted) view.evaluateJavascript(LegacyBridge.script(), null)
                     val u = url?.let { Uri.parse(it) }
-                    if (u != null && sessionBegan) {
+                    val pw = pendingWeb
+                    if (pw != null && u != null && isLocal(u)) {
+                        pendingWeb = null
+                        view.postDelayed({ view.evaluateJavascript("window.dispatchEvent(new CustomEvent('tpmweb',{detail:$pw}))", null) }, 300)
+                    }
+                    if (u != null && sessionBegan && System.currentTimeMillis() - fbAt > 3000) {
                         if (isAllowedExternal(u)) MiniSession.setUrl(code, url) else if (isLocal(u)) MiniSession.setUrl(code, "")
                     }
                     val p = pendingRestore
@@ -645,11 +748,26 @@ if(s){window.scrollTo(s.x,s.y);window.__tpmPip=null}})()"""
                     val u = request.url
                     if (u.scheme == "https" && u.host == localHost) {
                         val full = u.path.orEmpty()
-                        // Perpustakaan bersama (hanya baca), dilayani TPM dari data privatnya
+                        fun serverFile(kind: String, name: String): WebResourceResponse? =
+                            net?.serverDir()?.let { ServerStore.serve(it, kind, name) }
+                        fun fileRoute(r: String): WebResourceResponse? = when {
+                            r.startsWith("Lib/") -> LibraryStore.serve(applicationContext, r.removePrefix("Lib/"))
+                            r.startsWith("Server/Assets/") -> serverFile("a", r.removePrefix("Server/Assets/"))
+                            r.startsWith("Server/Files/") -> serverFile("f", r.removePrefix("Server/Files/"))
+                            else -> null
+                        }
+                        // Perpustakaan bersama dan Server Virtual (hanya baca), dilayani TPM dari data privatnya
                         if (full.startsWith("/lib/")) return LibraryStore.serve(applicationContext, full.removePrefix("/lib/")) ?: notFound()
-                        val prefix = "/html/$addr"
-                        if (!full.startsWith("$prefix/")) return notFound()
-                        val path = full.removePrefix(prefix)
+                        if (full.startsWith("/legacy/lib/")) return LibraryStore.serve(applicationContext, full.removePrefix("/legacy/lib/")) ?: notFound()
+                        if (full.startsWith("/legacy/file/")) return fileRoute(full.removePrefix("/legacy/file/")) ?: notFound()
+                        val a = aid
+                        if (a != null && full.startsWith("/$a/file/")) return fileRoute(full.removePrefix("/$a/file/")) ?: notFound()
+                        val path: String = when {
+                            full.startsWith("/legacy/html/$addr/") -> full.removePrefix("/legacy/html/$addr")
+                            full.startsWith("/html/$addr/") -> full.removePrefix("/html/$addr")
+                            a != null && full.startsWith("/$a/") -> full.removePrefix("/$a")
+                            else -> return notFound()
+                        }
                         if (path.startsWith("/__media/")) {
                             val uri = path.removePrefix("/__media/").toIntOrNull()?.let { media[it] }
                             val mime = uri?.let { contentResolver.getType(it) } ?: "application/octet-stream"
@@ -908,6 +1026,9 @@ if(s){window.scrollTo(s.x,s.y);window.__tpmPip=null}})()"""
                 PermStore.NOTIFY_STICKY -> getString(R.string.mini_perm_notify_sticky_q, appName)
                 PermStore.SYSINFO -> getString(R.string.mini_perm_sysinfo_q, appName)
                 PermStore.MABAR -> getString(R.string.mini_perm_mabar_q, appName)
+                PermStore.LOCATION -> getString(R.string.mini_perm_location_q, appName)
+                PermStore.CAMERA -> getString(R.string.mini_perm_camera_q, appName)
+                PermStore.VIBRATE -> getString(R.string.mini_perm_vibrate_q, appName)
                 else -> getString(R.string.mini_perm_media_q, appName)
             }
             if (type == PermStore.STORAGE && PermStore.get(code, PermStore.INTERNET) != null) {
@@ -1479,7 +1600,7 @@ if(s){window.scrollTo(s.x,s.y);window.__tpmPip=null}})()"""
             }
             val cl = LibraryStore.closure(e)
             cl.forEach { LibraryStore.touch(applicationContext, it, code) }
-            val base = LibraryStore.baseUrl(localHost, e)
+            val base = LibraryStore.baseUrl(localHost, e, libBase)
             val files = JSONArray()
             e.files.forEach { files.put(JSONObject().put("path", it.path).put("url", base + it.path)) }
             val o = LibraryStore.statusJson(applicationContext, e).put("ada", true).put("url", base + e.main).put("berkas", files)
@@ -1516,7 +1637,7 @@ if(s){window.scrollTo(s.x,s.y);window.__tpmPip=null}})()"""
             val e = LibraryStore.find(spec) ?: return r.toString()
             val sk = JSONArray()
             LibraryStore.closure(e).filter { it.kind == "lib" || it.kind == "script" }
-                .forEach { sk.put(LibraryStore.baseUrl(localHost, it) + it.main) }
+                .forEach { sk.put(LibraryStore.baseUrl(localHost, it, libBase) + it.main) }
             val o = JSONObject().put("ada", true).put("nama", e.name).put("versi", e.ver).put("skrip", sk)
             r.optString("model").takeIf { it.isNotEmpty() }?.let { o.put("model", it) }
             return o.toString()
@@ -1655,6 +1776,226 @@ if(s){window.scrollTo(s.x,s.y);window.__tpmPip=null}})()"""
         fun EndOfflineWirelessRaw(): String {
             if (!trusted) return JSONObject().put("ditolak", "tidak diizinkan").toString()
             net?.stop("selesai")
+            return JSONObject().put("ok", true).toString()
+        }
+
+        // ---- Chat, Server Virtual, ServerInfo ----
+        private fun netJ(f: (OfflineNet) -> JSONObject): String {
+            if (!trusted) return JSONObject().put("ditolak", "tidak diizinkan").toString()
+            val n = net
+            if (n == null || !n.running) return JSONObject().put("ditolak", "mabar belum dimulai").toString()
+            return try { f(n).toString() } catch (e: Exception) { JSONObject().put("ditolak", "galat").toString() }
+        }
+
+        @JavascriptInterface
+        fun SendChatRaw(teks: String, to: String): String = netJ { it.sendChat(teks.take(2000), to.take(8)) }
+
+        @JavascriptInterface
+        fun ChatHistoryRaw(): String = netJ { JSONObject().put("ok", true).put("riwayat", it.chatHistory()) }
+
+        @JavascriptInterface
+        fun MuteChatRaw(id: String, on: Boolean): String = netJ { it.mute(id.take(8), on) }
+
+        @JavascriptInterface
+        fun ServerSaveRaw(k: String, v: String): String = netJ { it.serverSave(k.take(60), v.take(10000)) }
+
+        @JavascriptInterface
+        fun ServerDeleteRaw(k: String): String = netJ { it.serverDelete(k.take(60)) }
+
+        @JavascriptInterface
+        fun ServerLoadRaw(k: String): String = netJ { n ->
+            val v = n.serverLoad(k.take(60))
+            if (v == null) JSONObject().put("ada", false) else JSONObject().put("ada", true).put("nilai", try { org.json.JSONTokener(v).nextValue() ?: JSONObject.NULL } catch (e: Exception) { JSONObject.NULL })
+        }
+
+        @JavascriptInterface
+        fun ServerKeysRaw(): String = netJ { JSONObject().put("ok", true).put("kunci", it.serverKeys()) }
+
+        @JavascriptInterface
+        fun ClientSaveRaw(k: String, v: String): String = netJ { it.clientSave(k.take(60), v.take(70000)) }
+
+        @JavascriptInterface
+        fun ClientLoadRaw(k: String): String = netJ { n ->
+            val v = n.clientLoad(k.take(60))
+            if (v == null) JSONObject().put("ada", false) else JSONObject().put("ada", true).put("nilai", try { org.json.JSONTokener(v).nextValue() ?: JSONObject.NULL } catch (e: Exception) { JSONObject.NULL })
+        }
+
+        private fun addServerFile(kind: String, name: String, b64: String): String = netJ { n ->
+            if (b64.length > 3_000_000) return@netJ JSONObject().put("ditolak", "ukuran melebihi batas")
+            val bytes = try { android.util.Base64.decode(b64, android.util.Base64.DEFAULT) } catch (e: Exception) { return@netJ JSONObject().put("ditolak", "base64 tidak sah") }
+            n.addFile(kind, name, bytes)
+        }
+
+        @JavascriptInterface
+        fun ServerAssetAddRaw(name: String, b64: String): String = addServerFile("a", name.take(80), b64)
+
+        @JavascriptInterface
+        fun ServerFileAddRaw(name: String, b64: String): String = addServerFile("f", name.take(80), b64)
+
+        private fun serverList(kind: String): String = netJ { n ->
+            val src = n.fileList(kind)
+            val out = JSONArray()
+            val dir = if (kind == "a") "Assets" else "Files"
+            for (i in 0 until src.length()) {
+                val o = src.getJSONObject(i)
+                out.put(o.put("url", "https://$localHost${fileBase}Server/$dir/${o.optString("nama")}"))
+            }
+            JSONObject().put("ok", true).put("daftar", out)
+        }
+
+        @JavascriptInterface
+        fun ServerAssetListRaw(): String = serverList("a")
+
+        @JavascriptInterface
+        fun ServerFileListRaw(): String = serverList("f")
+
+        @JavascriptInterface
+        fun ServerInfoRaw(): String {
+            if (!trusted) return JSONObject().put("ditolak", "tidak diizinkan").toString()
+            val n = net ?: return JSONObject().put("aktif", false).toString()
+            return n.info().toString()
+        }
+
+        @JavascriptInterface
+        fun KickPlayerRaw(id: String): String = netJ { it.kick(id.take(8)) }
+
+        @JavascriptInterface
+        fun ServerForgetRaw(id: String): String {
+            if (!trusted) return JSONObject().put("ditolak", "tidak diizinkan").toString()
+            if (PermStore.get(code, PermStore.MABAR) == null) { askType(PermStore.MABAR); return JSONObject().put("ditolak", "izin").toString() }
+            if (net?.running == true && net?.serverId() == id) return JSONObject().put("ditolak", "sedang dipakai").toString()
+            return JSONObject().put(if (ServerStore.forget(applicationContext, code, id)) "ok" else "ditolak", true).toString()
+        }
+
+        // ---- Bagikan, Salin, Getar, Lokasi, Kamera ----
+        @Volatile private var shareLast = 0L
+        @Volatile private var vibUntil = 0L
+
+        private fun resumed() = lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+
+        @JavascriptInterface
+        fun ShareRaw(json: String): String {
+            fun no(w: String) = JSONObject().put("ditolak", w).toString()
+            if (!trusted) return no("tidak diizinkan")
+            val o = try { JSONObject(json) } catch (e: Exception) { return no("galat") }
+            val t = o.optString("teks").filter { !it.isISOControl() || it == '\n' }.take(5000)
+            if (t.isBlank()) return no("kosong")
+            if (!resumed()) return no("tidak tampil")
+            val now = System.currentTimeMillis()
+            if (now - shareLast < 3000) return no("terlalu cepat")
+            shareLast = now
+            val title = o.optString("judul").filter { !it.isISOControl() }.take(80)
+            runOnUiThread {
+                try {
+                    val i = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, t)
+                    startActivity(Intent.createChooser(i, title.ifEmpty { getString(R.string.share_title) }))
+                } catch (e: Exception) {
+                    MiniEvents.minor(code, "Bagikan gagal: ${e.message}")
+                }
+            }
+            return JSONObject().put("ok", true).toString()
+        }
+
+        @JavascriptInterface
+        fun CopyRaw(text: String): String {
+            fun no(w: String) = JSONObject().put("ditolak", w).toString()
+            if (!trusted) return no("tidak diizinkan")
+            val t = text.filter { !it.isISOControl() || it == '\n' }.take(5000)
+            if (t.isEmpty()) return no("kosong")
+            if (!resumed()) return no("tidak tampil")
+            val now = System.currentTimeMillis()
+            if (now - shareLast < 1500) return no("terlalu cepat")
+            shareLast = now
+            runOnUiThread {
+                try {
+                    getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("TPM", t))
+                    android.widget.Toast.makeText(this@MiniAppActivity, R.string.copied, android.widget.Toast.LENGTH_SHORT).show()
+                } catch (e: Exception) {
+                    MiniEvents.minor(code, "Salin gagal: ${e.message}")
+                }
+            }
+            return JSONObject().put("ok", true).toString()
+        }
+
+        @JavascriptInterface
+        fun VibrateRaw(json: String): String {
+            fun no(w: String) = JSONObject().put("ditolak", w).toString()
+            if (!trusted) return no("tidak diizinkan")
+            if (PermStore.get(code, PermStore.VIBRATE) == null) { askType(PermStore.VIBRATE); return no("izin") }
+            val now = System.currentTimeMillis()
+            if (now < vibUntil) return no("masih bergetar")
+            val pat = try {
+                val v = org.json.JSONTokener(json).nextValue()
+                when (v) {
+                    is JSONArray -> (0 until minOf(v.length(), 10)).map { v.optLong(it, 0).coerceIn(0, 1000) }
+                    is Number -> listOf(0L, v.toLong().coerceIn(1, 1000))
+                    else -> return no("galat")
+                }
+            } catch (e: Exception) { return no("galat") }
+            val list = if (pat.size % 2 == 1) listOf(0L) + pat else pat
+            val total = list.sum()
+            if (total <= 0 || total > 2000) return no("maksimal 2 detik")
+            vibUntil = now + total
+            runOnUiThread {
+                try {
+                    val vib = getSystemService(android.os.VibratorManager::class.java).defaultVibrator
+                    vib.vibrate(android.os.VibrationEffect.createWaveform(list.toLongArray(), -1))
+                } catch (e: Exception) {
+                    MiniEvents.minor(code, "Getar gagal: ${e.message}")
+                }
+            }
+            return JSONObject().put("ok", true).toString()
+        }
+
+        /** Satu kali baca lokasi; hasil lewat window.__tpmLocDone. */
+        @JavascriptInterface
+        fun ReadLocationRaw(rid: String): String {
+            fun no(w: String) = JSONObject().put("ditolak", w).toString()
+            if (!trusted || rid.length > 40) return no("tidak diizinkan")
+            if (PermStore.get(code, PermStore.LOCATION) == null) { askType(PermStore.LOCATION); return no("izin") }
+            if (!resumed()) return no("tidak tampil")
+            val now = System.currentTimeMillis()
+            if (locBusy) return no("sedang berjalan")
+            if (now - locLast < 5000) return no("terlalu cepat")
+            locLast = now
+            locBusy = true
+            val granted = checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED ||
+                checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED
+            if (granted) fetchLocation(rid)
+            else {
+                locRid = rid
+                runOnUiThread {
+                    try {
+                        locPerm.launch(arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION))
+                    } catch (e: Exception) { locBusy = false; locRid = null; locDone(rid, JSONObject().put("ditolak", "galat")) }
+                }
+            }
+            return JSONObject().put("ok", true).toString()
+        }
+
+        /** Foto lewat kamera sistem (aplikasi ini tidak memegang izin kamera); hasil lewat window.__tpmCamDone. */
+        @JavascriptInterface
+        fun TakePhotoRaw(rid: String): String {
+            fun no(w: String) = JSONObject().put("ditolak", w).toString()
+            if (!trusted || rid.length > 40) return no("tidak diizinkan")
+            if (PermStore.get(code, PermStore.CAMERA) == null) { askType(PermStore.CAMERA); return no("izin") }
+            if (!resumed()) return no("tidak tampil")
+            if (camRid != null) return no("sedang berjalan")
+            val dir = File(cacheDir, "photos")
+            dir.mkdirs()
+            val old = System.currentTimeMillis() - 3_600_000L
+            dir.listFiles()?.forEach { if (it.lastModified() < old) it.delete() }
+            val f = File(dir, "p${System.currentTimeMillis()}.jpg")
+            val uri = try { androidx.core.content.FileProvider.getUriForFile(this@MiniAppActivity, "$packageName.files", f) } catch (e: Exception) { return no("galat") }
+            camRid = rid
+            camUri = uri
+            runOnUiThread {
+                try { camLauncher.launch(uri) } catch (e: Exception) {
+                    camRid = null
+                    camUri = null
+                    web?.evaluateJavascript("window.__tpmCamDone&&window.__tpmCamDone(${JSONObject.quote(rid)},{\"ditolak\":\"kamera tidak tersedia\"})", null)
+                }
+            }
             return JSONObject().put("ok", true).toString()
         }
 

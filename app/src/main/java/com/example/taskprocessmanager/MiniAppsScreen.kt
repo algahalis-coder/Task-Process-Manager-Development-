@@ -282,6 +282,9 @@ private fun PermDialog(
                                 PermStore.NOTIFY_STICKY -> stringResource(R.string.mini_perm_notify_sticky)
                                 PermStore.SYSINFO -> stringResource(R.string.mini_perm_sysinfo)
                                 PermStore.MABAR -> stringResource(R.string.mini_perm_mabar)
+                                PermStore.LOCATION -> stringResource(R.string.mini_perm_location)
+                                PermStore.CAMERA -> stringResource(R.string.mini_perm_camera)
+                                PermStore.VIBRATE -> stringResource(R.string.mini_perm_vibrate)
                                 else -> stringResource(R.string.mini_perm_media)
                             },
                             modifier = Modifier.weight(1f),
